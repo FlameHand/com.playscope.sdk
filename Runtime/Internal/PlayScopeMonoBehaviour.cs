@@ -77,6 +77,12 @@ namespace PlayScopeSdk.Internal
             _sampler?.ResetForNewSession();
         }
 
+        /// <summary>Flushes the sampler's open windows. No-op before the first frame.</summary>
+        internal void FlushSamplerPending()
+        {
+            _sampler?.FlushPending();
+        }
+
         // Branches on Unity's input-backend defines (legacy / new / Both).
         // Precedence touch > mouse > key > gamepad keeps input_kind stable when
         // multiple sources fire the same frame (mouse-down also registers a touch

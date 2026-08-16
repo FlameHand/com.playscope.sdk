@@ -56,13 +56,17 @@ namespace PlayScopeSdk.Internal
         // AND 60 Hz doublings without needing the target frame rate. Frame-time +
         // gc-alloc stay on the 1 s cadence; averaging over more would smear the spike.
         private const float DroppedFrameThresholdMs = 33.4f;
+        // Below this, fps alone tells the story and the jank metrics are noise.
+        private const int MinFrameSampleCount = 10;
 
         internal MetricsSampler(EventPipeline pipeline)
         {
             _pipeline = pipeline;
-            // Prime so the first Tick emits a device-state baseline at t≈0 — else
-            // a sub-interval session captures zero device-state samples.
+            // Prime so the first Tick emits a device-state + memory baseline at
+            // t≈0 — else a sub-interval session captures zero of those samples.
+            // _fpsTimer stays cold: the first frame is the load hitch.
             _batteryTimer = BatteryInterval;
+            _memTimer = MemInterval;
         }
 
         /// <summary>Called every frame from MonoBehaviour.Update() on main thread.</summary>
@@ -128,16 +132,50 @@ namespace PlayScopeSdk.Internal
             _prevDiskMb = -1.0;
             _prevNetwork = -1;
             _lastTotalAllocatedBytes = -1;
-            _batteryTimer = BatteryInterval; // re-prime device-state baseline
+            _batteryTimer = BatteryInterval; // re-prime device-state + memory baseline
+            _memTimer = MemInterval;
             // Frame-time buffer + thermal cache are window/process-scoped, not session — leave them.
         }
 
+        /// <summary>
+        /// Emits the partially-filled memory / fps windows before teardown or
+        /// backgrounding, then resets them so a repeat call is a no-op.
+        /// </summary>
+        internal void FlushPending()
+        {
+            try
+            {
+                // _memTimer == 0 ⇒ the window was just closed by Tick or a previous
+                // flush; pause and focus-lost both fire for one backgrounding.
+                if (_memTimer > 0f)
+                {
+                    _pipeline.EnqueueMetric("memory_heap", GC.GetTotalMemory(false) / 1048576.0);
+                    _pipeline.EnqueueMetric("memory_unity_reserved", Profiler.GetTotalReservedMemoryLong() / 1048576.0);
+                    _memTimer = 0;
+                }
+
+                // fps over a couple of frames is an outlier, not a measurement.
+                if (_fpsFrames >= MinFrameSampleCount)
+                {
+                    _pipeline.EnqueueMetric("fps", _fpsAccum / _fpsFrames);
+                    EmitFrameTimeMetrics();
+                }
+                // gc_alloc_kb is a delta read as a per-second rate — a short window would skew it.
+                _fpsAccum = 0; _fpsFrames = 0; _fpsTimer = 0;
+                _frameTimeIdx = 0;
+                _frameTimeCount = 0;
+            }
+            catch (Exception ex)
+            {
+                PlayScopeLog.Warning("MetricsSampler.FlushPending failed", ex);
+            }
+        }
+
         // p99 frame-time + dropped-frame count from the ring-buffer window.
-        // Bails under 10 frames/sec — below that, fps alone tells the story and jank metrics are noise.
         private void EmitFrameTimeMetrics()
         {
             int n = _frameTimeCount;
-            if (n < 10) return;
+            if (n < MinFrameSampleCount) return;
 
             Array.Copy(_frameTimesMs, _frameTimesSortScratch, n);
             Array.Sort(_frameTimesSortScratch, 0, n);

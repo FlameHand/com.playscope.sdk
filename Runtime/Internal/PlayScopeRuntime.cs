@@ -649,6 +649,10 @@ namespace PlayScopeSdk.Internal
             AnrWatchdog?.Stop();
             AnrWatchdog = null;
 
+            // Close the open metrics window before session_end. Skipped on a
+            // backdated rotation end — those samples would land after end_ts.
+            if (emitSessionEnd && endTimestampOverride == null) FlushSamplerPending();
+
             // Flush any buffered state / session-data patches before session_end
             // so the last changes survive — otherwise the coalescing windows
             // would strand them in the buffer when we stop the pipeline below.
@@ -838,6 +842,7 @@ namespace PlayScopeSdk.Internal
         // in an OS kill.
         internal static void FlushOnPause()
         {
+            FlushSamplerPending();
             StatePatchCoalescer.FlushNow();
             SessionDataCoalescer.FlushNow();
             LogDedupBuffer?.FlushNow();
@@ -1095,6 +1100,15 @@ namespace PlayScopeSdk.Internal
         };
 
         // ── MonoBehaviour driver ──────────────────────────────────────────────────
+
+        // Explicit null check, not `_driverGo?.` — C#'s ?. bypasses Unity's
+        // overloaded == and throws MissingReferenceException on a destroyed GO.
+        private static void FlushSamplerPending()
+        {
+            if (_driverGo == null) return;
+            try { _driverGo.GetComponent<PlayScopeMonoBehaviour>()?.FlushSamplerPending(); }
+            catch (Exception ex) { PlayScopeLog.Warning("FlushSamplerPending failed", ex); }
+        }
 
         private static void EnsureDriver()
         {
