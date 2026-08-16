@@ -56,8 +56,12 @@ namespace PlayScopeSdk.Internal
         // AND 60 Hz doublings without needing the target frame rate. Frame-time +
         // gc-alloc stay on the 1 s cadence; averaging over more would smear the spike.
         private const float DroppedFrameThresholdMs = 33.4f;
-        // Below this, fps alone tells the story and the jank metrics are noise.
+        // Below this a window says more about the hitch that produced it than
+        // about the frame rate, so it keeps filling instead of being emitted.
         private const int MinFrameSampleCount = 10;
+        // Escape hatch for that rule: a genuinely frozen app must still report
+        // its awful fps rather than go silent waiting for a 10th frame.
+        private const float FpsWindowMaxSeconds = 5f;
 
         internal MetricsSampler(EventPipeline pipeline)
         {
@@ -84,7 +88,10 @@ namespace PlayScopeSdk.Internal
             _fpsAccum += 1f / Mathf.Max(dt, 0.0001f);
             _fpsFrames++;
             _fpsTimer += dt;
-            if (_fpsTimer >= FpsInterval)
+            // The first frame's unscaledDeltaTime spans the whole load, so the
+            // bare 1 s gate closed a one-frame window and reported ~0.2 fps.
+            if (_fpsTimer >= FpsInterval &&
+                (_fpsFrames >= MinFrameSampleCount || _fpsTimer >= FpsWindowMaxSeconds))
             {
                 var fps = _fpsAccum / _fpsFrames;
                 _pipeline.EnqueueMetric("fps", fps);
