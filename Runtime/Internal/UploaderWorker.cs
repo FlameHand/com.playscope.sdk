@@ -19,6 +19,11 @@ namespace PlayScopeSdk.Internal
         private const double RetryTtlDays = 7.0;
         private const double DeadLetterTtlDays = 7.0;
 
+        // Ceiling for generated chunk file names. Suffixing a colliding name without a
+        // ceiling grows the path on every launch until it hits the Windows MAX_PATH
+        // limit and the file can no longer be opened. Matches the batch_id ceiling.
+        internal const int MaxChunkFileNameLength = 128;
+
         // Backoff base seconds indexed by attempt (0-based, clamped at index 4)
         private static readonly double[] BackoffBase = { 5, 30, 120, 600, 1800 };
 
@@ -501,8 +506,7 @@ namespace PlayScopeSdk.Internal
             var chunkDir = Path.GetDirectoryName(chunkPath);
             if (string.IsNullOrEmpty(chunkDir)) return;
 
-            var completedRoot = PlayScopeDirectory.CompletedSessions;
-            if (!chunkDir.StartsWith(completedRoot, StringComparison.OrdinalIgnoreCase))
+            if (!IsUnderCompletedSessions(chunkPath))
             {
                 // Live identity is correct only if the filename belongs to this
                 // session. A foreign short-id in chunks/ is an orphan SessionRecovery
@@ -759,19 +763,51 @@ namespace PlayScopeSdk.Internal
                    fullPath.StartsWith(parent + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
 
+        private static bool IsSamePath(string a, string b)
+        {
+            try
+            {
+                return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        /// <summary>
+        /// "{nameNoExt}{suffix}{ext}", trimming the base name — never the suffix — so
+        /// repeated suffixing can never grow a name past <see cref="MaxChunkFileNameLength"/>.
+        /// </summary>
+        internal static string BuildSuffixedFileName(string nameNoExt, string suffix, string ext)
+        {
+            nameNoExt ??= "";
+            suffix ??= "";
+            ext ??= "";
+            int budget = MaxChunkFileNameLength - suffix.Length - ext.Length;
+            if (budget < 1) budget = 1;
+            if (nameNoExt.Length > budget) nameNoExt = nameNoExt.Substring(0, budget);
+            return nameNoExt + suffix + ext;
+        }
+
         // ── Orphan self-rescue ────────────────────────────────────────────────────
 
         /// <summary>
         /// Last-chance rescue for a foreign-short-id chunk: finds a
         /// completed_sessions manifest whose session_id matches the short-id and
         /// moves the chunk there for the next pass. Returns false (chunk untouched,
-        /// caller dead-letters) when no match or any IO step fails.
+        /// caller dead-letters) when the chunk is already relocated, when no manifest
+        /// matches, or when any IO step fails.
         /// </summary>
         private static bool TryRescueOrphanChunk(string chunkPath, string stateFilePath, out string destPath)
         {
             destPath = "";
             try
             {
+                // Already under completed_sessions — nothing to relocate. Rescuing it
+                // would only rename it in place, and the rename repeats every launch.
+                if (IsUnderCompletedSessions(chunkPath)) return false;
+
                 var chunkName = Path.GetFileName(chunkPath);
                 // short-id from "chunk_{shortid}_NNNNNN.jsonl".
                 if (!chunkName.StartsWith("chunk_", StringComparison.Ordinal)) return false;
@@ -811,15 +847,16 @@ namespace PlayScopeSdk.Internal
                     if (File.Exists(dest))
                     {
                         // Collision: keep both, suffix the newcomer.
-                        var nameNoExt = Path.GetFileNameWithoutExtension(dest);
-                        var ext = Path.GetExtension(dest);
+                        var nameNoExt = Path.GetFileNameWithoutExtension(chunkName);
+                        var ext = Path.GetExtension(chunkName);
                         int n = 1;
                         while (File.Exists(dest))
                         {
-                            dest = Path.Combine(sessionDir, $"{nameNoExt}_rescued{n}{ext}");
+                            dest = Path.Combine(sessionDir, BuildSuffixedFileName(nameNoExt, $"_rescued{n}", ext));
                             n++;
                         }
                     }
+                    if (IsSamePath(chunkPath, dest)) return false;
                     File.Move(chunkPath, dest);
                     // Clear the stale state file — else it mis-anchors the retry TTL.
                     TryDeleteFile(stateFilePath);

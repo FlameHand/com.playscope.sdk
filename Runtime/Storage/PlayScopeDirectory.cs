@@ -1,4 +1,6 @@
+using System;
 using UnityEngine;
+using PlayScopeSdk.Internal;
 
 namespace PlayScopeSdk.Storage
 {
@@ -6,8 +8,23 @@ namespace PlayScopeSdk.Storage
     {
         private static string _root;
 
-        internal static string Root =>
-            _root ??= System.IO.Path.Combine(Application.persistentDataPath, "PlayScope");
+        internal static string Root => _root ??= BuildRoot();
+
+        // persistentDataPath returns forward slashes on Windows; mixing them with the
+        // backslashes GetFullPath produces elsewhere breaks path containment checks.
+        private static string BuildRoot()
+        {
+            var combined = System.IO.Path.Combine(Application.persistentDataPath, "PlayScope");
+            try
+            {
+                return System.IO.Path.GetFullPath(combined);
+            }
+            catch (Exception ex)
+            {
+                PlayScopeLog.Warning($"PlayScopeDirectory: could not normalise root path '{combined}'", ex);
+                return combined;
+            }
+        }
 
         internal static string DeviceFile =>
             System.IO.Path.Combine(Root, "device.json");

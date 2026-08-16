@@ -540,7 +540,8 @@ namespace PlayScopeSdk.Internal
                     int n = 1;
                     while (File.Exists(dest))
                     {
-                        dest = Path.Combine(dir, $"{nameNoExt}_{n}{ext}");
+                        dest = Path.Combine(dir,
+                            UploaderWorker.BuildSuffixedFileName(nameNoExt, $"_{n}", ext));
                         n++;
                     }
                 }
