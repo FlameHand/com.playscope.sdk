@@ -24,6 +24,15 @@
 *.opendb
 *.VC.db
 
+# JetBrains Rider
+.idea/
+*.DotSettings
+
+# Written into the host project by the SDK's own editor tooling
+/Assets/Plugins/Android/
+/Assets/Plugins/iOS/
+/Assets/Resources/PlayScopeBuildInfo.asset*
+
 # Unity3D generated meta files
 *.pidb.meta
 *.pdb.meta
@@ -49,7 +58,6 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 
 # NuGet
-packages/
 *.nupkg
 
 # OS
