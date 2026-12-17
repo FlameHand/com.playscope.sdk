@@ -7,10 +7,10 @@ Step-by-step guide for wiring PlayScope SDK into a new Unity project. After this
 Add to `Packages/manifest.json`:
 
 ```json
-"com.playscope.sdk": "https://github.com/FlameHand/com.playscope.sdk.git#v0.6.4"
+"com.playscope.sdk": "https://github.com/FlameHand/com.playscope.sdk.git?path=/Packages/com.playscope.sdk#v0.6.41"
 ```
 
-Or use **Window → Package Manager → ＋ → Add package from git URL**. Pin to a tag (recommended) — CI bumps the version on every push so the package keeps moving without you noticing if you track a branch.
+Or use **Window → Package Manager → ＋ → Add package from git URL**. Pin to a tag (recommended) — CI bumps the version on every package change so the package keeps moving without you noticing if you track a branch. `?path=` is required from `v0.6.41` on and must come before `#tag`; releases up to `v0.6.40` are installed without it.
 
 ## 2. Get Your SDK Key
 

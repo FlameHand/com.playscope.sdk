@@ -33,10 +33,12 @@ PlayScope is a session-recording and diagnostics SDK for Unity games. It capture
 3. Enter:
 
 ```
-https://github.com/FlameHand/com.playscope.sdk.git#v0.6.4
+https://github.com/FlameHand/com.playscope.sdk.git?path=/Packages/com.playscope.sdk#v0.6.41
 ```
 
-Pin to a specific tag (recommended). The SDK auto-versions on every change to `main` — `v0.6.4` is the current release at time of writing; check [GitHub Releases](https://github.com/FlameHand/com.playscope.sdk/releases) for the latest tag.
+Pin to a specific tag (recommended). The SDK auto-versions on every package change on `main`; check [GitHub Releases](https://github.com/FlameHand/com.playscope.sdk/releases) for the latest tag.
+
+The `?path=` part is required from `v0.6.41` on, and it must come before `#tag`. Releases up to `v0.6.40` kept the package at the repository root — install those without `?path=`.
 
 ### Via manifest.json
 
@@ -45,7 +47,7 @@ Add to `Packages/manifest.json`:
 ```json
 {
   "dependencies": {
-    "com.playscope.sdk": "https://github.com/FlameHand/com.playscope.sdk.git#v0.6.4"
+    "com.playscope.sdk": "https://github.com/FlameHand/com.playscope.sdk.git?path=/Packages/com.playscope.sdk#v0.6.41"
   }
 }
 ```

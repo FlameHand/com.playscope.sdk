@@ -22,6 +22,7 @@ namespace PlayScopeSdk.Editor
         internal const string RepoName         = "com.playscope.sdk";
         internal const string LatestReleaseUrl = "https://api.github.com/repos/" + RepoOwner + "/" + RepoName + "/releases/latest";
         internal const string InstallUrlBase   = "https://github.com/" + RepoOwner + "/" + RepoName + ".git";
+        internal const string InstallUrlPath   = "/Packages/" + PackageName;
 
         private const string PrefLastCheck     = "PlayScope_LastVersionCheck";
         private const string PrefSkipVersion   = "PlayScope_SkipVersion";
@@ -132,12 +133,16 @@ namespace PlayScopeSdk.Editor
 
             switch (choice)
             {
-                case 0: Client.Add($"{InstallUrlBase}#v{latest}"); break;
+                case 0: Client.Add(BuildInstallUrl(latest)); break;
                 case 1: EditorPrefs.SetString(PrefSkipVersion, latest); break;
             }
         }
 
         // ── Shared helpers used by both flows ─────────────────────────────────────
+
+        // UPM requires ?path= before the #revision.
+        internal static string BuildInstallUrl(string version) =>
+            $"{InstallUrlBase}?path={InstallUrlPath}#v{version}";
 
         internal static string GetInstalledVersion()
         {
@@ -456,7 +461,7 @@ namespace PlayScopeSdk.Editor
                 if (GUILayout.Button("Later", GUILayout.Width(80))) Close();
                 if (GUILayout.Button("Update now", GUILayout.Width(120)))
                 {
-                    Client.Add($"{PlayScopeVersionChecker.InstallUrlBase}#v{_latestVersion}");
+                    Client.Add(PlayScopeVersionChecker.BuildInstallUrl(_latestVersion));
                     Close();
                 }
             }
