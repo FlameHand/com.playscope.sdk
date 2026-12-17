@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Generate .so.meta files for libplayscope_crash and folder .meta files
-for the ABI directories under Plugins/Android/libs/.
+for the ABI directories under <package>/Plugins/Android/libs/.
 
-Called from build-native.yml after cmake produces the three .so files.
-Stable GUIDs per ABI so Unity does not see the binaries as new assets
-on every CI rebuild.
+Called from the workflows (repo root as cwd) after cmake produces the three
+.so files. Stable GUIDs per ABI so Unity does not see the binaries as new
+assets on every CI rebuild.
 """
 import os
 
-OUT = "Plugins/Android/libs"
+PKG = os.environ.get("PKG", "Packages/com.playscope.sdk")
+OUT = f"{PKG}/Plugins/Android/libs"
 
 ABI_META = [
     ("arm64-v8a",   "ARM64",  "1e2afb1a292a4fc689fb83e583166d65"),

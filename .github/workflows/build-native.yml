@@ -8,6 +8,9 @@ name: Build native libs
 on:
   workflow_dispatch:
 
+env:
+  PKG: Packages/com.playscope.sdk
+
 jobs:
   build:
     name: Build libplayscope_crash.so (3 ABIs)
@@ -35,8 +38,8 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           set -e
-          SRC=Plugins/Android/native_src/playscope_crash
-          OUT=Plugins/Android/libs
+          SRC="$PKG/Plugins/Android/native_src/playscope_crash"
+          OUT="$PKG/Plugins/Android/libs"
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             BUILD=build-$ABI
             cmake -S "$SRC" -B "$BUILD" \
@@ -54,15 +57,15 @@ jobs:
       - name: Generate .meta files
         run: |
           python3 .github/workflows/gen_so_meta.py
-          ls -l Plugins/Android/libs/*/libplayscope_crash.so.meta
-          ls -l Plugins/Android/libs/*.meta 2>/dev/null || true
+          ls -l "$PKG"/Plugins/Android/libs/*/libplayscope_crash.so.meta
+          ls -l "$PKG"/Plugins/Android/libs/*.meta 2>/dev/null || true
 
       - name: Commit binaries if changed
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # Stage binaries + their meta files only; ignore the temp build dirs.
-          git add Plugins/Android/libs/
+          git add "$PKG/Plugins/Android/libs/"
           if git diff --cached --quiet; then
             echo "No binary changes — skipping commit."
             exit 0

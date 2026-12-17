@@ -3,12 +3,20 @@ name: Release SDK
 on:
   push:
     branches: [main]
+    # Only package changes cut a release; host-project edits must not bump it.
+    paths:
+      - 'Packages/com.playscope.sdk/**'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/gen_so_meta.py'
   workflow_dispatch:
     inputs:
       version:
         description: 'Version to release (semver, e.g. 0.2.0). Leave empty to auto-increment patch.'
         required: false
         type: string
+
+env:
+  PKG: Packages/com.playscope.sdk
 
 # Single sequential pipeline: native-build → release.
 #
@@ -49,7 +57,7 @@ jobs:
                [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           elif git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" \
-               | grep -qE '^Plugins/Android/native_src/|^\.github/workflows/gen_so_meta\.py$'; then
+               | grep -qE "^$PKG/Plugins/Android/native_src/|^\.github/workflows/gen_so_meta\.py\$"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -69,8 +77,8 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           set -e
-          SRC=Plugins/Android/native_src/playscope_crash
-          OUT=Plugins/Android/libs
+          SRC="$PKG/Plugins/Android/native_src/playscope_crash"
+          OUT="$PKG/Plugins/Android/libs"
           for ABI in arm64-v8a armeabi-v7a x86_64; do
             BUILD=build-$ABI
             cmake -S "$SRC" -B "$BUILD" \
@@ -89,14 +97,14 @@ jobs:
         if: steps.detect.outputs.changed == 'true'
         run: |
           python3 .github/workflows/gen_so_meta.py
-          ls -l Plugins/Android/libs/*/libplayscope_crash.so.meta
+          ls -l "$PKG"/Plugins/Android/libs/*/libplayscope_crash.so.meta
 
       - name: Commit rebuilt binaries if changed
         if: steps.detect.outputs.changed == 'true'
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Plugins/Android/libs/
+          git add "$PKG/Plugins/Android/libs/"
           if git diff --cached --quiet; then
             echo "No binary changes — skipping commit."
             exit 0
@@ -145,7 +153,7 @@ jobs:
               exit 1
             fi
           else
-            CURRENT=$(jq -r '.version' package.json)
+            CURRENT=$(jq -r '.version' "$PKG/package.json")
             MAJOR=$(echo "$CURRENT" | cut -d. -f1)
             MINOR=$(echo "$CURRENT" | cut -d. -f2)
             PATCH=$(echo "$CURRENT" | cut -d. -f3)
@@ -163,20 +171,20 @@ jobs:
 
       - name: Bump version in package.json
         run: |
-          jq --arg v "${{ steps.version.outputs.new }}" '.version = $v' package.json > package.json.tmp
-          mv package.json.tmp package.json
+          jq --arg v "${{ steps.version.outputs.new }}" '.version = $v' "$PKG/package.json" > package.json.tmp
+          mv package.json.tmp "$PKG/package.json"
 
       - name: Bump SdkVersion constant in PlayScopeRuntime.cs
         run: |
           sed -i \
             's/internal const string SdkVersion = "[^"]*";/internal const string SdkVersion = "${{ steps.version.outputs.new }}";/' \
-            Runtime/Internal/PlayScopeRuntime.cs
+            "$PKG/Runtime/Internal/PlayScopeRuntime.cs"
 
       - name: Commit version bump
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json Runtime/Internal/PlayScopeRuntime.cs
+          git add "$PKG/package.json" "$PKG/Runtime/Internal/PlayScopeRuntime.cs"
           git diff --cached --quiet && echo "Nothing to commit" || \
             git commit -m "chore: release v${{ steps.version.outputs.new }}"
 
