@@ -41,8 +41,7 @@ namespace PlayScopeSdk.Internal
         // kB/s rate (the cumulative value only matters as a derivative).
         private long _lastTotalAllocatedBytes = -1;
 
-        // UnityEngine.Device.SystemInfo.thermalStatus is 2023.1+; on our 2021.3
-        // floor the type is absent, so resolve via reflection once. Null = skip emit.
+        // Resolved once through reflection. Null = the property is absent, skip emit.
         private PropertyInfo _thermalStatusProperty;
         private bool _thermalReflectionResolved;
 

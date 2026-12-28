@@ -13,6 +13,9 @@ CI auto-bumps the patch version on every push to `main`, so intermediate version
 - **`AdMetadata`** helper — canonical `network` / `placement` / `ad_type` / `result` / `revenue` / `currency` schema, with `Network` / `AdType` / `AdResult` vocab constants. Negative revenue is clamped to 0 before leaving the device.
 - Native crash-collector groundwork on Android (`PlayScopeCrashCollector`, `PlayScopeCrash.java`, NDK `.so` delivery via the installer) — capture surface lands in a later milestone.
 
+### Changed
+- **The minimum Unity version is 6.3 LTS (6000.3)**, up from 2021.3.
+
 ### Fixed
 - **16 KB memory pages on Android** — the 64-bit `libplayscope_crash.so` is linked for 16 KB pages, so it loads on Android 15+ devices that use them and no longer holds back a Google Play update.
 - **Release builds with code shrinking on Android** — the package now brings its own R8 keep rules (`playscope-keep-rules.aar`, delivered by the native plugin installer). A game needs no rules of its own for the SDK.
