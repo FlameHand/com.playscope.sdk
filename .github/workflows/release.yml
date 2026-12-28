@@ -91,6 +91,12 @@ jobs:
           python3 .github/workflows/gen_so_meta.py
           ls -l Plugins/Android/libs/*/libplayscope_crash.so.meta
 
+      - name: Check 16 KB alignment
+        run: python3 .github/workflows/check_so_alignment.py
+
+      - name: Check that the keep rules are packed
+        run: python3 .github/workflows/gen_keep_rules_aar.py --check
+
       - name: Commit rebuilt binaries if changed
         if: steps.detect.outputs.changed == 'true'
         run: |

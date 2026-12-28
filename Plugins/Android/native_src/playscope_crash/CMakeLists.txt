@@ -20,4 +20,9 @@ target_link_options(playscope_crash PRIVATE
     -Wl,--exclude-libs,ALL
 )
 
+# NDK r26 links 64-bit libraries for 4 KB pages unless told otherwise.
+if(ANDROID_ABI MATCHES "64")
+    target_link_options(playscope_crash PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
 target_link_libraries(playscope_crash PRIVATE log)

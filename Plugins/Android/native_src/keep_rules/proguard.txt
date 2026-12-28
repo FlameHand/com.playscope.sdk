@@ -1,0 +1,2 @@
+# C# reaches these classes by name through JNI, so R8 sees no reference to them.
+-keep class com.playscope.sdk.** { *; }

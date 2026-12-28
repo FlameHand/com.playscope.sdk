@@ -186,7 +186,7 @@ Common "I expected to see this and didn't":
 | Purchase / ad metadata as first-class fields | Only when you used `PurchaseMetadata` / `AdMetadata` helpers — raw dicts go to "extra metadata" | Switch the call site to the helpers |
 | The AI tab to summarise the session | AI Investigation is an M3 stub — not functional yet | — (planned) |
 | ANR events in the Editor | ANR watchdog auto-disables in the Editor (breakpoints cause false positives) | Run on device or in `-batchmode` |
-| `thermal_state` on Unity 2021/2022 | The API is Unity 2023.1+ only — the metric is simply omitted on older Unity | Upgrade Unity, or read battery/charging instead |
+| `thermal_state` on Android 9 and older | The system has no thermal API before Android 10 (API 29) — the metric is simply omitted | Read battery/charging instead |
 | Sensitive values like emails / tokens / cards | PII masks replace them in-place with `[redacted-*]` | This is correct — don't disable `PiiValueMasksEnabled` |
 
 ---
