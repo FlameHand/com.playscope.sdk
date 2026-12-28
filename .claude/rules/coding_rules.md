@@ -35,7 +35,6 @@ C# rules of this package. Any violation must be treated as an error.
 ## Types and Modifiers
 
 - Mark classes as `sealed` when they are not intended for inheritance.
-- Mark classes with `[UsedImplicitly]` when they are used by injection.
 - Mark structs as `readonly` when possible.
 - Prefer `readonly` fields where feasible.
 - **No nullable reference type annotations (`string?`, `SomeClass?`, `object?`).** The
@@ -56,7 +55,7 @@ C# rules of this package. Any violation must be treated as an error.
 
 - Try to avoid LINQ as much as possible.
 - Avoid LINQ, GC allocations, `foreach` over structs, boxing.
-- Prefer `List<T>.For` over `foreach`.
+- Iterate a `List<T>` with an indexed `for`, not `foreach`.
 - Use object pooling where applicable.
 
 ## Async Rules
@@ -142,8 +141,23 @@ PlayScopeLog.Error($"Something failed. reason={reason}");
 return null;
 ```
 
+## A Test Earns Its Place
+
+A test costs every later change: it is read, run, kept true and repaired. **Before you write one, finish this sentence:
+"Without it, <who> would get <which harm>, and nobody would notice before them."** You cannot → no test. Then all four
+hold:
+
+1. **A real mistake turns it red**: one a person could make in this code, that harms a game, its players or the data. Name it.
+2. **Nothing else catches it**: not the compiler, not another test. Search before you write; a rule is proven once.
+3. **Only that mistake turns it red**: not the load of the computer, the clock, the order of tests or a harmless
+   refactoring. It owns its files and its time and leaves nothing behind.
+4. **It is the cheapest way to decide it.**
+
+Never a test: a measure of time or speed; a constant, a default or a text copied from the code; forwarding, or a fake that
+"was called"; the code told a second time. Fewer tests is no defect. A test is never deleted only to get green.
+
 ## Testing & Safety
 
 - All public APIs must be unit-testable.
-- No static mutable state.
-- No hardcoded references to singletons.
+- No new static mutable state. The facade `PlayScope`, `PlayScopeRuntime` and the native bridges hold what a process has one
+  of; a new class takes what it needs in its constructor, so a test can replace it.
