@@ -50,7 +50,7 @@ namespace PlayScopeSdk.Core.Session
         private static DeviceIdentity CreateNew(string path)
         {
             var sdkUserId = SdkUserIdPrefix + Guid.NewGuid().ToString("N");
-            var now = DateTime.UtcNow.ToString("o");
+            var now = PlayScopeRuntime.Clock.UtcNow.ToString("o");
             var json = $"{{\"sdk_user_id\":\"{sdkUserId}\",\"created_at\":\"{now}\"}}";
 
             File.WriteAllText(path, json);
@@ -76,7 +76,7 @@ namespace PlayScopeSdk.Core.Session
             // run accidentally tries to. We do NOT delete or rewrite the original.
             try
             {
-                var ts = DateTime.UtcNow.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+                var ts = PlayScopeRuntime.Clock.UtcNow.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
                 var backupPath = path + ".corrupt-" + ts;
                 if (!File.Exists(backupPath))
                     File.Copy(path, backupPath);

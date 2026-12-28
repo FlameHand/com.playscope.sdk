@@ -344,7 +344,7 @@ namespace PlayScopeSdk
                 var typeStr = type.ToString();
                 EvictOpenOperationsIfOverflow();
                 _openOperationTypes[operationId] = typeStr;
-                _openOperationStartTicks[operationId] = DateTime.UtcNow.Ticks;
+                _openOperationStartTicks[operationId] = PlayScopeRuntime.Clock.UtcNow.Ticks;
                 var merged = new Dictionary<string, object> { ["operation_name"] = operationName ?? "" };
                 if (metadata != null) foreach (var kv in metadata) merged[kv.Key] = kv.Value;
                 _openOperationStartMetadata[operationId] = merged;
@@ -399,7 +399,7 @@ namespace PlayScopeSdk
                 if (startTicks != 0
                     && !merged.ContainsKey("duration_ms") && !merged.ContainsKey("durationMs"))
                 {
-                    var durationMs = (DateTime.UtcNow.Ticks - startTicks) / TimeSpan.TicksPerMillisecond;
+                    var durationMs = (PlayScopeRuntime.Clock.UtcNow.Ticks - startTicks) / TimeSpan.TicksPerMillisecond;
                     if (durationMs >= 0) merged["duration_ms"] = durationMs;
                 }
                 // Auto-fill scene_progress_samples from the tracker unless the caller passed its own.

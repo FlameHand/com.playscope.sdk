@@ -1,4 +1,5 @@
 using System;
+using PlayScopeSdk.Internal;
 
 namespace PlayScopeSdk.Core.Session
 {
@@ -38,7 +39,7 @@ namespace PlayScopeSdk.Core.Session
 
         internal static SessionInfo Generate(string sdkVersion)
         {
-            return new SessionInfo(Guid.NewGuid().ToString(), DateTime.UtcNow, sdkVersion);
+            return new SessionInfo(Guid.NewGuid().ToString(), PlayScopeRuntime.Clock.UtcNow, sdkVersion);
         }
     }
 }

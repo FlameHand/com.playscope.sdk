@@ -10,7 +10,7 @@ namespace PlayScopeSdk.Internal
         internal static string NewEventId()
         {
             // 10-byte timestamp + 16-byte random = 26 crockford base32 chars
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var now = new DateTimeOffset(PlayScopeRuntime.Clock.UtcNow).ToUnixTimeMilliseconds();
             Span<byte> rand = stackalloc byte[16];
             RandomNumberGenerator.Fill(rand);
             Span<char> result = stackalloc char[26];

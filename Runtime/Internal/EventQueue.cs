@@ -17,7 +17,7 @@ namespace PlayScopeSdk.Internal
         private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
 
         private int _count;
-        private long _lastDropWarnTicks; // DateTime.UtcNow.Ticks of last warning
+        private long _lastDropWarnTicks; // PlayScopeRuntime.Clock.UtcNow.Ticks of last warning
         private int _droppedSinceWarn;   // count of drops since last warn
 
         internal void Enqueue(EventRecord record)
@@ -48,7 +48,7 @@ namespace PlayScopeSdk.Internal
         private void MaybeWarnDrops()
         {
             const long oneMinuteTicks = TimeSpan.TicksPerMinute;
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = PlayScopeRuntime.Clock.UtcNow.Ticks;
             var lastTicks = Volatile.Read(ref _lastDropWarnTicks);
             if (nowTicks - lastTicks < oneMinuteTicks) return;
             // Single-writer wins; collapse the dropped counter.
