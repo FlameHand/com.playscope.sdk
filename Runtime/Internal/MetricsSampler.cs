@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using UnityEngine;
 using UnityEngine.Profiling;
 
@@ -40,10 +39,6 @@ namespace PlayScopeSdk.Internal
         // Profiler total is cumulative-since-start; we emit the 1 s delta as a
         // kB/s rate (the cumulative value only matters as a derivative).
         private long _lastTotalAllocatedBytes = -1;
-
-        // Resolved once through reflection. Null = the property is absent, skip emit.
-        private PropertyInfo _thermalStatusProperty;
-        private bool _thermalReflectionResolved;
 
         private const float FpsInterval = 1f;
         private const float MemInterval = 5f;
@@ -140,7 +135,7 @@ namespace PlayScopeSdk.Internal
             _lastTotalAllocatedBytes = -1;
             _batteryTimer = BatteryInterval; // re-prime device-state + memory baseline
             _memTimer = MemInterval;
-            // Frame-time buffer + thermal cache are window/process-scoped, not session — leave them.
+            // Frame-time buffer is window-scoped, not session — leave it.
         }
 
         /// <summary>
@@ -232,10 +227,11 @@ namespace PlayScopeSdk.Internal
                 PlayScopeLog.Warning("MetricsSampler: is_charging read failed: " + ex.Message);
             }
 
-            var thermal = ReadThermalState();
-            if (thermal.HasValue)
+            // -1 = unavailable — skip emit; 0 is a real level ("not hot").
+            long thermal = NativeMetricsBridge.GetThermalState();
+            if (thermal >= 0)
             {
-                _pipeline.EnqueueMetric("thermal_state", thermal.Value);
+                _pipeline.EnqueueMetric("thermal_state", thermal);
             }
 
             // DriveInfo is not implemented in IL2CPP (icall throws every tick),
@@ -272,43 +268,6 @@ namespace PlayScopeSdk.Internal
             catch (Exception ex)
             {
                 PlayScopeLog.Warning("MetricsSampler: network_reachability read failed: " + ex.Message);
-            }
-        }
-
-        private double? ReadThermalState()
-        {
-            if (!_thermalReflectionResolved)
-            {
-                try
-                {
-                    var t = Type.GetType("UnityEngine.Device.SystemInfo, UnityEngine.CoreModule")
-                            ?? Type.GetType("UnityEngine.Device.SystemInfo");
-                    _thermalStatusProperty = t?.GetProperty("thermalStatus", BindingFlags.Public | BindingFlags.Static);
-                }
-                catch
-                {
-                    _thermalStatusProperty = null;
-                }
-                _thermalReflectionResolved = true;
-            }
-
-            if (_thermalStatusProperty == null)
-            {
-                return null;
-            }
-
-            try
-            {
-                var value = _thermalStatusProperty.GetValue(null);
-                if (value == null)
-                {
-                    return null;
-                }
-                return Convert.ToInt32(value);
-            }
-            catch
-            {
-                return null;
             }
         }
 

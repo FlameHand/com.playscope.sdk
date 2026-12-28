@@ -17,6 +17,7 @@ CI auto-bumps the patch version on every push to `main`, so intermediate version
 - **The minimum Unity version is 6.3 LTS (6000.3)**, up from 2021.3.
 
 ### Fixed
+- **`thermal_state` is really sent** — it is read through the native bridge on Android 10+ and iOS. Earlier versions looked for a Unity property that does not exist and never sent the metric.
 - **16 KB memory pages on Android** — the 64-bit `libplayscope_crash.so` is linked for 16 KB pages, so it loads on Android 15+ devices that use them and no longer holds back a Google Play update.
 - **Release builds with code shrinking on Android** — the package now brings its own R8 keep rules (`playscope-keep-rules.aar`, delivered by the native plugin installer). A game needs no rules of its own for the SDK.
 - **Recovered-session lifecycle** — `completed_sessions/` now counts toward the 50 MB storage quota and is pruned last (non-critical chunks first, whole oldest session dirs as the backstop), so offline devices no longer grow disk without bound. Upload state files record the chunk's directory (`chunk_dir`), so recovered crash chunks go through the normal retry/backoff/TTL machinery instead of getting one attempt per launch; their state files are no longer purged as foreign orphans. Fully-uploaded session dirs are cleaned up on the next launch.

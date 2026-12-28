@@ -64,4 +64,23 @@ extern "C"
             return -1;
         }
     }
+
+    long PlayScopeGetThermalState(void)
+    {
+        @try
+        {
+            switch ([[NSProcessInfo processInfo] thermalState])
+            {
+                case NSProcessInfoThermalStateNominal: return 0;
+                case NSProcessInfoThermalStateFair: return 1;
+                case NSProcessInfoThermalStateSerious: return 2;
+                case NSProcessInfoThermalStateCritical: return 3;
+            }
+            return -1;
+        }
+        @catch (NSException *e)
+        {
+            return -1;
+        }
+    }
 }

@@ -11,8 +11,9 @@ namespace PlayScopeSdk.Internal
 {
     /// <summary>
     /// Native bridge for OS-level device telemetry: free RAM and available
-    /// disk space, in megabytes. iOS uses Mach + NSFileManager; Android uses
-    /// ActivityManager + StatFs. All calls are fail-safe — any failure
+    /// disk space, in megabytes, and the thermal state. iOS uses Mach,
+    /// NSFileManager and NSProcessInfo; Android uses ActivityManager, StatFs
+    /// and PowerManager. All calls are fail-safe — any failure
     /// returns -1 ("unavailable") so the pipeline can skip the sample rather
     /// than emit fake zeros.
     /// </summary>
@@ -26,6 +27,9 @@ namespace PlayScopeSdk.Internal
 
         [DllImport("__Internal")]
         private static extern long PlayScopeGetAvailableDiskMb();
+
+        [DllImport("__Internal")]
+        private static extern long PlayScopeGetThermalState();
 #endif
 
         // -1 means "unavailable on this platform / failed" — caller must skip
@@ -90,6 +94,36 @@ namespace PlayScopeSdk.Internal
             catch (Exception ex)
             {
                 PlayScopeLog.Warning(LOG_TAG + " GetAvailableDiskMb failed: " + ex.Message);
+                return -1L;
+            }
+        }
+
+        // Android's PowerManager scale, 0 (none) to 6 (shutdown); iOS fills 0-3.
+        // -1 means "unavailable on this platform / failed" — caller must skip the emit.
+        internal static long GetThermalState()
+        {
+            try
+            {
+#if UNITY_IOS && !UNITY_EDITOR
+                return PlayScopeGetThermalState();
+#elif UNITY_ANDROID && !UNITY_EDITOR
+                using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity"))
+                using (var cls = new AndroidJavaClass("com.playscope.sdk.PlayScopeNativeMetrics"))
+                {
+                    if (activity == null)
+                    {
+                        return -1L;
+                    }
+                    return cls.CallStatic<long>("getThermalState", activity);
+                }
+#else
+                return -1L;
+#endif
+            }
+            catch (Exception ex)
+            {
+                PlayScopeLog.Warning(LOG_TAG + " GetThermalState failed: " + ex.Message);
                 return -1L;
             }
         }
