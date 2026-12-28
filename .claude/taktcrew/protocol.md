@@ -107,12 +107,6 @@ Two commands, each a `Bash` call with `timeout` 600000:
 | `python .claude/tools/check.py [--since <ref>]` | reads git only, takes a second: `.meta` pairing and guids, native plugins switched off in the package, secrets, conflict markers |
 | `python .claude/tools/unity.py <step>` | `preflight` (which Unity 6000.3 it found), `compile`, `test [--filter <Class>]`: opens a host project beside the package in batch mode, prints the errors or the failed tests, ends other than 0 for a failure, for code that does not compile and for a run without a test |
 
-- **`unity.py` is made by the card "SDK tests run from the command line" (PS-18).** While the file does not exist:
-  - that card leaves out every call of it until it has written it, then proves itself by running it;
-  - a preparation, a review and a merge without a conflict need no test and go on;
-  - a bug's diagnosis reads the code instead of reproducing, and says so;
-  - the build of any other card, and a merge that must prove a conflict → `report_result failed`, first line: "The SDK has
-    no test command yet: PS-18 comes first."
 - **`python3 .github/workflows/gen_keep_rules_aar.py`** (`python` where there is no `python3`) packs the keep rules again
   after a change of `native_src/keep_rules/proguard.txt`; with `--check` it only compares. A release stops when they differ.
 - **The code is compiled before it is tested**: join the steps with `&&`. The whole suite takes a minute or two, so the
@@ -127,8 +121,7 @@ Two commands, each a `Bash` call with `timeout` 600000:
 A test fails in code your diff does not reach. **Run that one, once, on the base**: commit first, then `git switch
 --detach origin/<base> && <unity> compile && <unity> test --filter <Class>`, then back to your branch. Red there with
 the same message → file it (§Filing what you find), name it under *Proof* as `red on base: <name> — <card key>`, and go
-on: it blocks nothing. The base has no `unity.py` yet → copy yours to `BOARD_ATTEMPT_TEMP` first and run that copy with the
-checkout's path. Anything else is the card's until shown otherwise. Never disable or weaken a test to pass it.
+on: it blocks nothing. Anything else is the card's until shown otherwise. Never disable or weaken a test to pass it.
 
 ## Filing what you find
 

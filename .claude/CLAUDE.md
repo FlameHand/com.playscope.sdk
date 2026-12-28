@@ -36,9 +36,14 @@ A new file that a game should not import goes under a folder that starts with a 
 
 ```
 python .claude/tools/check.py                  # .meta pairing, native plugins, secrets; git only
-python .claude/tools/unity.py compile          # made by the card PS-18; not there yet
-python .claude/tools/unity.py test
+python .claude/tools/unity.py preflight        # which Unity 6000.3 was found; starts nothing
+python .claude/tools/unity.py compile          # imports and compiles the package
+python .claude/tools/unity.py test             # EditMode tests; --filter <Class> runs one class
 ```
+
+`unity.py` finds the editor in Unity Hub's folders, or takes it from `--unity <path>` or `PLAYSCOPE_UNITY`; `--repo <path>`
+runs a step on another checkout. The first run in a checkout needs the network and takes minutes, so make it a `compile`
+in a call of its own. The host project it writes, `.unity-host/`, is hidden from git and may be deleted.
 
 ## What holds always
 
