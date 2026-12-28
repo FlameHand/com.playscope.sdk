@@ -12,7 +12,7 @@
 - `DeviceIdentityTests` writes, and deletes, the real `device.json` under `Application.persistentDataPath`
   (`Tests/Editor/DeviceIdentityTests.cs:18-39`): two runs on one machine would share that folder.
 - `PlayScopeVersionChecker` starts on every editor load (`Editor/PlayScopeVersionChecker.cs:34-37`), stores its answers in the
-  user's `EditorPrefs`, and its dialog's answer 0 calls `Client.Add` with the released version (line 133). What that dialog
+  user's `EditorPrefs`, and its dialog's answer 0 calls `Client.Add` with the released version (line 135). What that dialog
   answers in batch mode was not verified; if 0, a run would replace the package under test. D7 closes this.
 - `PlayScopeNativePluginInstaller` copies `Plugins/` into the opened project's `Assets/Plugins` (`:46`, `:81`), so the host
   project gets files written into it. `PlayScopeBuildInfoGenerator` writes only during a player build.
@@ -81,7 +81,9 @@
   resolved. Any other: the last 30 lines of the log. Every failure prints the path of the log.
 - D6 — One Unity start may take 540 s, then the script ends its own process and exits `3`, telling to run again (the import
   continues from the `Library` that is there): a caller's limit is 600 s (protocol §The tools), and a killed caller would
-  leave an editor behind that locks the project. The same clean-up runs on an interrupt. It never touches another Unity process.
+  leave an editor behind that locks the project. The same clean-up runs on Ctrl-C and on SIGTERM. The limit is per start, so
+  the first run in a checkout, which fetches the packages and imports, is a `compile` in a call of its own; `CLAUDE.md` says
+  so, and once the `Library` is there `compile && test` fit one call. It never touches another Unity process.
 - D7 — `PlayScopeVersionChecker`'s static constructor returns at once when `Application.isBatchMode` — see *Context*; a
   batch run has nobody to answer. The menu items stay. A game's build server notices it: a line in the changelog.
 
@@ -115,7 +117,8 @@
 
 - U1 — the tool: `.claude/tools/unity.py`, and the batch-mode return in `Editor/PlayScopeVersionChecker.cs` with its line in
   `Documentation/changelog.md`. First run of the 69; a red one is explained here: a fault of the test is fixed in the test, a
-  small fault of the SDK in the SDK, a larger one is filed (protocol §Filing what you find) and named in the result — AC1–AC5.
+  fault of the SDK in the SDK, as a commit of its own with a changelog line. No test is left red, switched off or weakened: a
+  fault whose repair changes what a game gets beyond this card stops the build with `request_input` — AC1–AC5.
 - U2 — the folder: `PlayScopeDirectory.cs`, `PlayScopeCrashCollector.cs`; `SdkTestEnvironment.cs` with the folder only;
   `DeviceIdentityTests` moves onto it, its saving and restoring of the real file goes — AC5, AC6.
 - U3 — the clock: `ISdkClock.cs`, `SystemClock.cs`, the reads of `Runtime/` (`PlayScope.cs`, `Core/Session/` three files,
@@ -125,7 +128,7 @@
 - U5 — the words: `.claude/CLAUDE.md` §Commands (the remark "made by the card PS-18; not there yet" goes; `preflight`,
   `--filter`, `--repo`, `--unity`, the first run needs the network and takes minutes, `.unity-host/` may be deleted);
   `.claude/taktcrew/protocol.md` §The tools of this repository (the whole point "`unity.py` is made by the card …" goes) and
-  §A red that is not the card's (the sentence "The base has no `unity.py` yet …" goes); `.claude/skills/tc-build/SKILL.md`
+  §A red that is not the card's (the sentence "The base has no `unity.py` yet …" goes: every card's base is `main` or cut from it later, with the file); `.claude/skills/tc-build/SKILL.md`
   Step 1 (the half-sentence about the card that makes `unity.py`) — AC7.
 
 New `.cs` files are committed with the `.meta` Unity writes on `compile`.
@@ -158,7 +161,8 @@ New `.cs` files are committed with the `.meta` Unity writes on `compile`.
     would be sent for ever from the player's phone. `RetryTtlTests` repeats that condition inside the test and cannot see it.
   - `DeviceIdentityTests` (existing) on the replaced folder. After the units, a search of `Runtime/` finds
     `DateTime.UtcNow`, `DateTimeOffset.UtcNow` and `Stopwatch.GetTimestamp` in `SystemClock.cs` only (comments apart).
-- AC7 — observed: a search for `PS-18`, `not there yet` and `no test command` in `.claude/` finds nothing.
+- AC7 — observed: a search of `.claude/` for `PS-18`, `not there yet`, `no test command`, `` no `unity.py` yet `` and `` makes `unity.py` `` finds
+  nothing, and `.claude/CLAUDE.md` names the three steps.
 - Unchanged — file formats: `DeviceIdentityTests`, `UploadStateTests`, `SessionRecoveryTimestampTests`; retry and dead letter:
   `UploaderWorkerTests`; masks: `PiiValueScannerTests`; the gate and rotation lock: `RotationGateResetTests`. The body of the
   request and the two kinds of clock are proven by reading the diff: moved lines, no changed arithmetic.
