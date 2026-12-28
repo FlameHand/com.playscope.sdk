@@ -32,6 +32,8 @@
 # Binary
 *.dll binary
 *.exe binary
+*.so binary
+*.aar binary
 *.png binary
 *.jpg binary
 *.jpeg binary

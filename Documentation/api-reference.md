@@ -326,7 +326,7 @@ Plus a periodic metric stream sampled by `MetricsSampler`:
 | `memory_unity_reserved` | 5 s | `Profiler.GetTotalReservedMemoryLong()` |
 | `battery_level` | 10 s | `SystemInfo.batteryLevel` |
 | `is_charging` | on change | `SystemInfo.batteryStatus` (0 / 1) |
-| `thermal_state` | 10 s | `UnityEngine.Device.SystemInfo.thermalStatus` (enum 0–6; Unity 2023.1+ only) |
+| `thermal_state` | 10 s | Android 10+: `PowerManager.getCurrentThermalStatus()`, 0 (none) to 6 (shutdown). iOS: `NSProcessInfo.thermalState`, 0 nominal, 1 fair, 2 serious, 3 critical. Omitted elsewhere |
 | `available_disk_mb` | on change (≥ 5 MB) | native bridge; omitted where unsupported |
 | `system_free_ram_mb` | 10 s | native bridge |
 | `network_reachability` | on change | `Application.internetReachability` (0 none / 1 carrier / 2 wifi) |

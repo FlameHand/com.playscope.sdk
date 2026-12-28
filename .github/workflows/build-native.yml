@@ -57,6 +57,12 @@ jobs:
           ls -l Plugins/Android/libs/*/libplayscope_crash.so.meta
           ls -l Plugins/Android/libs/*.meta 2>/dev/null || true
 
+      - name: Check 16 KB alignment
+        run: python3 .github/workflows/check_so_alignment.py
+
+      - name: Check that the keep rules are packed
+        run: python3 .github/workflows/gen_keep_rules_aar.py --check
+
       - name: Commit binaries if changed
         run: |
           git config user.name  "github-actions[bot]"

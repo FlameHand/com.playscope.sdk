@@ -21,7 +21,7 @@ PlayScope is a session-recording and diagnostics SDK for Unity games. It capture
 
 ## Requirements
 
-- Unity 2021.3 LTS or later
+- Unity 6.3 LTS (6000.3) or later
 - [UniTask](https://github.com/Cysharp/UniTask)
 
 ## Installation
