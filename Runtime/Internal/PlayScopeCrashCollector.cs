@@ -45,13 +45,15 @@ namespace PlayScopeSdk.Internal
         /// </summary>
         internal static void PreInit()
         {
-            if (_initialised)
-            {
-                return;
-            }
             try
             {
-                _crashDir = Path.Combine(Application.persistentDataPath, "PlayScope", "crash");
+                var directory = Path.Combine(PlayScopeDirectory.Root, "crash");
+                // The root changes only in a test.
+                if (_initialised && string.Equals(_crashDir, directory, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                _crashDir = directory;
                 Directory.CreateDirectory(_crashDir);
                 _initialised = true;
             }

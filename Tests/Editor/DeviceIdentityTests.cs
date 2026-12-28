@@ -10,33 +10,18 @@ namespace PlayScopeSdk.Tests.Editor
 {
     public class DeviceIdentityTests
     {
-        private string _origContent;
+        private SdkTestEnvironment _environment;
 
         [SetUp]
-        public void EnsureDirs()
+        public void UseOwnFolder()
         {
-            PlayScopeDirectory.EnsureRootDirectories();
-            if (File.Exists(PlayScopeDirectory.DeviceFile))
-                _origContent = File.ReadAllText(PlayScopeDirectory.DeviceFile);
-            else
-                _origContent = null;
+            _environment = new SdkTestEnvironment();
         }
 
         [TearDown]
         public void Restore()
         {
-            try
-            {
-                // Clean up any .corrupt-* backups created during the test
-                foreach (var f in Directory.GetFiles(PlayScopeDirectory.Root, "device.json.corrupt-*"))
-                    File.Delete(f);
-            }
-            catch { /* best-effort */ }
-
-            if (_origContent != null)
-                File.WriteAllText(PlayScopeDirectory.DeviceFile, _origContent);
-            else if (File.Exists(PlayScopeDirectory.DeviceFile))
-                File.Delete(PlayScopeDirectory.DeviceFile);
+            _environment.Dispose();
         }
 
         [Test]
