@@ -19,11 +19,15 @@ import java.util.TimeZone;
  * {@link #install(Activity, String)}. Mirrors precise intent signals back
  * to a file the C# SessionRecovery reads on the next launch:
  *
- *   onActivityDestroyed(isFinishing=true && !isChangingConfigurations) →
+ *   onActivityDestroyed(the game's own activity,
+ *                       isFinishing=true && !isChangingConfigurations) →
  *     writes state=user_close, intent=true. This is the unambiguous
  *     "the user closed the app" signal — covers swipe-from-recents on
  *     Android 11+ where the system DOES route through onDestroy, and the
  *     back-button-to-exit case.
+ *     The game's own activity is the one of the class given to install().
+ *     Ad, sign-in and billing screens are activities too, and closing one
+ *     says nothing about the game.
  *
  * Pure Java, no NDK. Compiled into the consumer's APK by Unity's Gradle
  * pipeline. No external dependencies beyond the Android SDK.
@@ -40,6 +44,8 @@ public final class PlayScopeLifecycle implements Application.ActivityLifecycleCa
     private static volatile PlayScopeLifecycle sInstance;
 
     private String mLifecyclePath;
+    // The class, not the instance: a recreated game activity is a new object.
+    private Class<?> mGameActivityClass;
 
     /**
      * Install lifecycle callbacks. Called once from C# during SDK init.
@@ -53,6 +59,9 @@ public final class PlayScopeLifecycle implements Application.ActivityLifecycleCa
         if (sInstance != null) {
             // Already installed. Just refresh the path in case Initialize ran twice.
             sInstance.mLifecyclePath = lifecyclePath;
+            if (activity != null) {
+                sInstance.mGameActivityClass = activity.getClass();
+            }
             Log.i(TAG, "install() called again — path refreshed: " + lifecyclePath);
             return;
         }
@@ -68,6 +77,7 @@ public final class PlayScopeLifecycle implements Application.ActivityLifecycleCa
 
         PlayScopeLifecycle hook = new PlayScopeLifecycle();
         hook.mLifecyclePath = lifecyclePath;
+        hook.mGameActivityClass = activity.getClass();
         try {
             app.registerActivityLifecycleCallbacks(hook);
             sInstance = hook;
@@ -111,7 +121,7 @@ public final class PlayScopeLifecycle implements Application.ActivityLifecycleCa
             // recents-tray swipe through onDestroy).
             // isChangingConfigurations() = orientation change / locale
             // change / etc — we DON'T want to count that as user-close.
-            if (finishing && !changingConfig) {
+            if (activity.getClass() == mGameActivityClass && finishing && !changingConfig) {
                 writeIntent("user_close");
             }
         } catch (Throwable t) {

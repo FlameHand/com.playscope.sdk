@@ -18,6 +18,9 @@ CI auto-bumps the patch version on every push to `main`, so intermediate version
 - The update check no longer starts when the editor runs in batch mode, on a build server for one. The menu items are unchanged.
 
 ### Fixed
+- **A crash is no longer hidden as a normal exit** — on Android, closing an ad, sign-in or billing screen no longer marks the session as closed by the player; only the end of the game's own activity does. A crash right after a long time in the background counts as a crash in the foreground.
+- **Losing focus is no longer going to the background** — the keyboard, a system dialog or another window neither ends a session nor turns a later crash into a kill in the background. On a desktop, minimising does not either: a game killed while minimised now counts as a crash in the foreground, and a session is no longer split after 5 minutes there. WebGL is unchanged.
+- **A session has one end** — a clean exit with a slow or failing disk is no longer reported as a crash, and a session whose end was written just before the process died no longer gets a second one.
 - **`thermal_state` is really sent** — it is read through the native bridge on Android 10+ and iOS. Earlier versions looked for a Unity property that does not exist and never sent the metric.
 - **16 KB memory pages on Android** — the 64-bit `libplayscope_crash.so` is linked for 16 KB pages, so it loads on Android 15+ devices that use them and no longer holds back a Google Play update.
 - **Release builds with code shrinking on Android** — the package now brings its own R8 keep rules (`playscope-keep-rules.aar`, delivered by the native plugin installer). A game needs no rules of its own for the SDK.
