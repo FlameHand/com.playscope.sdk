@@ -4,6 +4,7 @@
   "references": [
     "PlayScopeSdk",
     "PlayScopeSdk.Editor",
+    "UniTask",
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner"
   ],

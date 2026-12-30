@@ -84,7 +84,7 @@ namespace PlayScopeSdk.Internal
         {
             lock (_sizeLock)
             {
-                var now = DateTime.UtcNow;
+                var now = PlayScopeRuntime.Clock.UtcNow;
                 if (_cachedTotalBytes < 0 || now - _lastFullScanUtc > _fullScanInterval)
                 {
                     _cachedTotalBytes = ScanTotalStorageBytes();
@@ -319,7 +319,7 @@ namespace PlayScopeSdk.Internal
             // mid-backoff (next_retry_at > now), else quota pressure silently drops
             // a chunk the uploader is about to retry, with no server-side trace.
             var candidates = new List<(string chunkPath, string stateFile, DateTime lastWrite)>();
-            var now = DateTime.UtcNow;
+            var now = PlayScopeRuntime.Clock.UtcNow;
             try
             {
                 foreach (var stateFile in Directory.GetFiles(dir, "*.state.json"))
@@ -509,7 +509,7 @@ namespace PlayScopeSdk.Internal
                 if (string.IsNullOrEmpty(targetDir)) targetDir = PlayScopeDirectory.Chunks;
                 Directory.CreateDirectory(targetDir);
 
-                var now = DateTime.UtcNow;
+                var now = PlayScopeRuntime.Clock.UtcNow;
                 var timestampMs = (long)(now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
                 var iso = now.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
 

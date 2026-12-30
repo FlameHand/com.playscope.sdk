@@ -22,7 +22,7 @@ namespace PlayScopeSdk.Internal
         // Monotonic clock for the time-trigger flush: a DateTime.UtcNow rewind
         // (NTP) would go negative and silently disable the flush until the clock
         // caught up. Stopwatch is hardware-monotonic.
-        private long _lastFlushStopwatchTicks = Stopwatch.GetTimestamp();
+        private long _lastFlushStopwatchTicks = PlayScopeRuntime.Clock.Timestamp;
         private int _chunkCounter = 0;
         private long _currentChunkSize = 0;
 
@@ -89,7 +89,7 @@ namespace PlayScopeSdk.Internal
 
                 var deadLetterDir = PlayScopeDirectory.DeadLetter;
                 Directory.CreateDirectory(deadLetterDir);
-                var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
+                var stamp = PlayScopeRuntime.Clock.UtcNow.ToString("yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
                 var destName = $"orphaned_chunk_current_{stamp}.jsonl";
                 var dest = Path.Combine(deadLetterDir, destName);
                 File.Move(currentPath, dest);
@@ -275,7 +275,7 @@ namespace PlayScopeSdk.Internal
                 // clearing/counting before this point turned disk-full/sharing
                 // errors into silent data loss plus phantom quota bytes.
                 _buffer.Clear();
-                _lastFlushStopwatchTicks = Stopwatch.GetTimestamp();
+                _lastFlushStopwatchTicks = PlayScopeRuntime.Clock.Timestamp;
                 _currentChunkSize += bytesWritten;
                 StorageQuotaManager.NotifyBytesAppended(bytesWritten);
             }
@@ -393,7 +393,7 @@ namespace PlayScopeSdk.Internal
         }
 
         private static double StopwatchSecondsSince(long start)
-            => (double)(Stopwatch.GetTimestamp() - start) / Stopwatch.Frequency;
+            => (double)(PlayScopeRuntime.Clock.Timestamp - start) / Stopwatch.Frequency;
 
         private string SerializeRecord(EventRecord r)
         {

@@ -29,6 +29,12 @@ namespace PlayScopeSdk.Editor
 
         static PlayScopeVersionChecker()
         {
+            // A batch run has nobody to answer the dialog, and its "update" would replace the installed package.
+            if (Application.isBatchMode)
+            {
+                return;
+            }
+
             EditorApplication.delayCall += AutoCheckSilent;
         }
 

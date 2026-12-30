@@ -9,6 +9,11 @@ namespace PlayScopeSdk.Internal
 {
     internal static class PlayScopeRuntime
     {
+        // The one of the process; a test replaces it. Declared first: it exists before anything here can read it.
+        internal static ISdkClock Clock { get; set; } = new SystemClock();
+
+        internal static IUploadSender Sender { get; set; } = new UnityWebRequestSender();
+
         internal const string SdkVersion = "0.6.43";
 
         // PlayerPrefs key for the last-seen Application.version, so Initialize can
@@ -197,8 +202,8 @@ namespace PlayScopeSdk.Internal
             PlayScopeLog.SetMinLevel(context?.AutoCaptureMinLevel ?? LogLevel.Info);
             _initialStateSet = 0;
             _currentLifecycleState = "foreground";
-            _currentLifecycleStateEnteredAtTicks = DateTime.UtcNow.Ticks;
-            _currentLifecycleStateEnteredAtStopwatchTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            _currentLifecycleStateEnteredAtTicks = Clock.UtcNow.Ticks;
+            _currentLifecycleStateEnteredAtStopwatchTicks = Clock.Timestamp;
             _firstFrameEmitted = 0;
             _firstFrameTicks = 0;
             _firstInputEmitted = 0;
@@ -326,7 +331,7 @@ namespace PlayScopeSdk.Internal
             LogDedupBuffer = new LogDedupBuffer(Queue);
             Pipeline.SetLogDedupBuffer(LogDedupBuffer);
             _writer = new WriterWorker(Queue, UploadQueue, CurrentSession);
-            _uploader = new UploaderWorker(context, CurrentSession, UploadQueue);
+            _uploader = new UploaderWorker(context, CurrentSession, UploadQueue, Sender);
             // Wake the uploader the moment any chunk lands in the queue — no
             // longer limited to critical-event finalizations. Covers pause /
             // shutdown / size-split paths so an in-session chunk never sits
@@ -467,7 +472,7 @@ namespace PlayScopeSdk.Internal
                     EventType = "session_start",
                     EventId = UlidGenerator.NewEventId(),
                     SequenceNum = SequenceCounter.Next(),
-                    Timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
+                    Timestamp = Clock.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
                     MetadataJson = EventPipeline.DictToJson(sessionMeta),
                     IsCritical = true,
                 };
@@ -674,7 +679,7 @@ namespace PlayScopeSdk.Internal
                 {
                     // Background-timeout rotation backdates to when the player
                     // backgrounded; normal shutdown passes null = now.
-                    var endTs = endTimestampOverride ?? DateTime.UtcNow;
+                    var endTs = endTimestampOverride ?? Clock.UtcNow;
                     if (endTs.Kind != DateTimeKind.Utc) endTs = endTs.ToUniversalTime();
                     var rec = new EventRecord
                     {
@@ -868,11 +873,11 @@ namespace PlayScopeSdk.Internal
             // backgrounding, which used to emit two near-zero-duration rows.
             if (nextState == _currentLifecycleState) return;
 
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = Clock.UtcNow.Ticks;
             // Duration MUST be Stopwatch-derived: a device-clock change mid-
             // background yields a negative delta (skips rotation → player keeps
             // one billing-session forever) or a forward jump (rotates after 30 s).
-            var nowStopwatchTicks = System.Diagnostics.Stopwatch.GetTimestamp();
+            var nowStopwatchTicks = Clock.Timestamp;
             long durationMs;
             if (_currentLifecycleStateEnteredAtStopwatchTicks == 0)
             {
@@ -1029,10 +1034,10 @@ namespace PlayScopeSdk.Internal
             if (Interlocked.CompareExchange(ref _firstFrameEmitted, 1, 0) != 0) return;
             // Stamp first-frame so first_input_latency measures from "player saw
             // the screen", not session_start (which folds in headless init).
-            _firstFrameTicks = DateTime.UtcNow.Ticks;
+            _firstFrameTicks = Clock.UtcNow.Ticks;
             var elapsedMs = _currentLifecycleStateEnteredAtTicks == 0
                 ? 0
-                : (DateTime.UtcNow.Ticks - _currentLifecycleStateEnteredAtTicks) / TimeSpan.TicksPerMillisecond;
+                : (Clock.UtcNow.Ticks - _currentLifecycleStateEnteredAtTicks) / TimeSpan.TicksPerMillisecond;
             var meta = new Dictionary<string, object>
             {
                 ["ms_since_session_start"] = Math.Max(0L, elapsedMs),
@@ -1053,7 +1058,7 @@ namespace PlayScopeSdk.Internal
             if (!_initialized || _disabled) return;
             if (_firstFrameEmitted == 0) return; // wait for first frame
             if (Interlocked.CompareExchange(ref _firstInputEmitted, 1, 0) != 0) return;
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = Clock.UtcNow.Ticks;
             // 0 if first-frame ticks weren't stamped, not an epoch-derived number.
             var latencyMs = _firstFrameTicks == 0
                 ? 0L

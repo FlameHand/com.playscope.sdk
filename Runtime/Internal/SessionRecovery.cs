@@ -64,7 +64,7 @@ namespace PlayScopeSdk.Internal
 
                 var recoveredFolder = !string.IsNullOrEmpty(sessionId)
                     ? sessionId
-                    : $"recovered_{DateTime.UtcNow:yyyyMMddHHmmss}";
+                    : $"recovered_{PlayScopeRuntime.Clock.UtcNow:yyyyMMddHHmmss}";
 
                 // Always synthesize an abnormal-end when no real session_end is on
                 // disk (inner check gates on that). Covers the "unlocked but
@@ -267,7 +267,7 @@ namespace PlayScopeSdk.Internal
                     var maxOnDisk = ScanChunksForMaxTimestamp(chunksDir);
                     var endTs = maxOnDisk.HasValue
                         ? maxOnDisk.Value.AddMilliseconds(10)
-                        : DateTime.UtcNow;
+                        : PlayScopeRuntime.Clock.UtcNow;
                     if (endTs.Kind != DateTimeKind.Utc) endTs = endTs.ToUniversalTime();
                     var timestamp = endTs.ToString("o");
                     var safeSessionId = sessionId ?? "";
@@ -386,7 +386,7 @@ namespace PlayScopeSdk.Internal
                     var fallbackTs = nativeCrash.CapturedAtUnixMs > 0
                         ? DateTimeOffset.FromUnixTimeMilliseconds(nativeCrash.CapturedAtUnixMs).UtcDateTime
                             .ToString("o")
-                        : DateTime.UtcNow.ToString("o");
+                        : PlayScopeRuntime.Clock.UtcNow.ToString("o");
                     const long PostShutdownCrashSeq = int.MaxValue - 1;
                     var line = BuildNativeCrashLogLine(
                         nativeCrash,
@@ -842,7 +842,7 @@ namespace PlayScopeSdk.Internal
             }
             else
             {
-                crashIsoTs = fallbackTimestampIso ?? DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+                crashIsoTs = fallbackTimestampIso ?? PlayScopeRuntime.Clock.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
             }
             sb.Append(",\"timestamp\":");
             EventPipeline.AppendEscapedString(sb, crashIsoTs);
@@ -919,7 +919,7 @@ namespace PlayScopeSdk.Internal
                 var startedAtIso = record.CapturedAtUnixMs > 0
                     ? DateTimeOffset.FromUnixTimeMilliseconds(record.CapturedAtUnixMs)
                         .UtcDateTime.ToString("o")
-                    : DateTime.UtcNow.ToString("o");
+                    : PlayScopeRuntime.Clock.UtcNow.ToString("o");
                 var shortId = record.SessionId.Replace("-", "");
                 if (shortId.Length > 8) shortId = shortId.Substring(0, 8);
                 var manifestJson = "{" +
@@ -938,7 +938,7 @@ namespace PlayScopeSdk.Internal
             const long OrphanSeq = int.MaxValue - 1;
             var fallbackIso = record.CapturedAtUnixMs > 0
                 ? DateTimeOffset.FromUnixTimeMilliseconds(record.CapturedAtUnixMs).UtcDateTime.ToString("o")
-                : DateTime.UtcNow.ToString("o");
+                : PlayScopeRuntime.Clock.UtcNow.ToString("o");
             var line = BuildNativeCrashLogLine(
                 record, sessionIdForLine: record.SessionId, sequenceNum: OrphanSeq,
                 fallbackTimestampIso: fallbackIso);

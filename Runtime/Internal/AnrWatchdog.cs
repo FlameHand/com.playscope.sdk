@@ -58,8 +58,8 @@ namespace PlayScopeSdk.Internal
         /// </summary>
         internal void Start()
         {
-            Interlocked.Exchange(ref _heartbeatStopwatchTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _heartbeatWallTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Exchange(ref _heartbeatStopwatchTicks, PlayScopeRuntime.Clock.Timestamp);
+            Interlocked.Exchange(ref _heartbeatWallTicks, PlayScopeRuntime.Clock.UtcNow.Ticks);
             _timer = new Timer(TimerTick, state: null,
                 dueTime: PeriodMs, period: PeriodMs);
         }
@@ -74,8 +74,8 @@ namespace PlayScopeSdk.Internal
         /// <summary>Updates the heartbeat to now. Called every frame on the main thread.</summary>
         internal void RecordHeartbeat()
         {
-            Interlocked.Exchange(ref _heartbeatStopwatchTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _heartbeatWallTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Exchange(ref _heartbeatStopwatchTicks, PlayScopeRuntime.Clock.Timestamp);
+            Interlocked.Exchange(ref _heartbeatWallTicks, PlayScopeRuntime.Clock.UtcNow.Ticks);
         }
 
         /// <summary>Pause checking on background — else the frozen Update() reads as a multi-minute ANR.</summary>
@@ -87,8 +87,8 @@ namespace PlayScopeSdk.Internal
         /// </summary>
         internal void Resume()
         {
-            Interlocked.Exchange(ref _heartbeatStopwatchTicks, Stopwatch.GetTimestamp());
-            Interlocked.Exchange(ref _heartbeatWallTicks, DateTime.UtcNow.Ticks);
+            Interlocked.Exchange(ref _heartbeatStopwatchTicks, PlayScopeRuntime.Clock.Timestamp);
+            Interlocked.Exchange(ref _heartbeatWallTicks, PlayScopeRuntime.Clock.UtcNow.Ticks);
             _suspended = false;
         }
 
@@ -101,7 +101,7 @@ namespace PlayScopeSdk.Internal
             {
                 var lastBeatSwTicks = Interlocked.Read(ref _heartbeatStopwatchTicks);
                 var lastBeatWallTicks = Interlocked.Read(ref _heartbeatWallTicks);
-                var nowSwTicks = Stopwatch.GetTimestamp();
+                var nowSwTicks = PlayScopeRuntime.Clock.Timestamp;
                 var elapsedMs = (nowSwTicks - lastBeatSwTicks) * 1000L / Stopwatch.Frequency;
                 if (elapsedMs < 0) elapsedMs = 0;
 

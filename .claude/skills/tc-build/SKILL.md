@@ -21,8 +21,7 @@ the tools `review_unit_get`, `review_unit_open`, `review_unit_update`, `review_u
 ## Step 1 — Read the card
 
 After the first message, one call: the branch brought up to date `&& python .claude/tools/unity.py preflight`. What the
-machine lacks is `report_result failed` now; the card that makes `unity.py` leaves the call out until it has written it
-(protocol §The tools of this repository). Then:
+machine lacks is `report_result failed` now (protocol §The tools of this repository). Then:
 
 - **Sent back to you** (protocol §The card is the contract): fix each finding, or say in the summary why it is not a
   defect; then Step 3.

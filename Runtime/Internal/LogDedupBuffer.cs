@@ -53,7 +53,7 @@ namespace PlayScopeSdk.Internal
         internal void Add(EventRecord record)
         {
             var key = Key(record);
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = PlayScopeRuntime.Clock.UtcNow.Ticks;
             lock (_gate)
             {
                 if (_entries.TryGetValue(key, out var existing))
@@ -75,7 +75,7 @@ namespace PlayScopeSdk.Internal
         internal void TickAndMaybeFlush()
         {
             List<Entry> toEmit = null;
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = PlayScopeRuntime.Clock.UtcNow.Ticks;
             lock (_gate)
             {
                 if (_entries.Count == 0) return;
@@ -141,7 +141,7 @@ namespace PlayScopeSdk.Internal
 
             // Rate-limited warning with the suppressed-count suffix so the
             // integrator sees both the signal and its scale.
-            var nowTicks = DateTime.UtcNow.Ticks;
+            var nowTicks = PlayScopeRuntime.Clock.UtcNow.Ticks;
             var elapsedMs = (nowTicks - _lastEvictionWarnTicks) / TimeSpan.TicksPerMillisecond;
             if (_lastEvictionWarnTicks == 0 || elapsedMs >= EvictionWarnIntervalMs)
             {

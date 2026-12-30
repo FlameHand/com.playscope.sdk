@@ -24,7 +24,7 @@ namespace PlayScopeSdk.Internal
         private long _bufferStartTick;
 
         private static long StopwatchMs() =>
-            System.Diagnostics.Stopwatch.GetTimestamp() * 1000L
+            PlayScopeRuntime.Clock.Timestamp * 1000L
             / System.Diagnostics.Stopwatch.Frequency;
         // Drives the session_data_initial → session_data_patch choice.
         private bool _initialEmitted;

@@ -15,6 +15,7 @@ CI auto-bumps the patch version on every push to `main`, so intermediate version
 
 ### Changed
 - **The minimum Unity version is 6.3 LTS (6000.3)**, up from 2021.3.
+- The update check no longer starts when the editor runs in batch mode, on a build server for one. The menu items are unchanged.
 
 ### Fixed
 - **`thermal_state` is really sent** — it is read through the native bridge on Android 10+ and iOS. Earlier versions looked for a Unity property that does not exist and never sent the metric.

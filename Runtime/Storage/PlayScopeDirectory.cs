@@ -10,6 +10,13 @@ namespace PlayScopeSdk.Storage
 
         internal static string Root => _root ??= BuildRoot();
 
+        // For tests: everything the SDK keeps goes under this folder; null is the game's own folder again.
+        internal static void UseRoot(string root)
+        {
+            _root = root;
+            StorageQuotaManager.InvalidateSizeCache();
+        }
+
         // persistentDataPath returns forward slashes on Windows; mixing them with the
         // backslashes GetFullPath produces elsewhere breaks path containment checks.
         private static string BuildRoot()

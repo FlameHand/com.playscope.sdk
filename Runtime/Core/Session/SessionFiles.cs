@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using PlayScopeSdk.Storage;
+using PlayScopeSdk.Internal;
 
 namespace PlayScopeSdk.Core.Session
 {
@@ -49,7 +50,7 @@ namespace PlayScopeSdk.Core.Session
         // session.hb — current UTC timestamp, updated every 30s by heartbeat worker
         internal static void UpdateHeartbeat()
         {
-            File.WriteAllText(PlayScopeDirectory.SessionHb, DateTime.UtcNow.ToString("o"));
+            File.WriteAllText(PlayScopeDirectory.SessionHb, PlayScopeRuntime.Clock.UtcNow.ToString("o"));
         }
 
         // Checks if there is a lock from a previous run (for session recovery)
@@ -89,7 +90,7 @@ namespace PlayScopeSdk.Core.Session
             var tmp = path + ".tmp";
             try
             {
-                var json = $"{{\"state\":\"{state}\",\"ts\":\"{DateTime.UtcNow:O}\"}}";
+                var json = $"{{\"state\":\"{state}\",\"ts\":\"{PlayScopeRuntime.Clock.UtcNow:O}\"}}";
                 File.WriteAllText(tmp, json);
                 // File.Replace is atomic (NTFS/APFS) — no window where the dest is
                 // missing. The old Delete+Move left exactly that window and a

@@ -5,8 +5,6 @@ using System.IO.Compression;
 using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
-using UnityEngine;
-using UnityEngine.Networking;
 using PlayScopeSdk.Core.Session;
 using PlayScopeSdk.Storage;
 
@@ -31,6 +29,7 @@ namespace PlayScopeSdk.Internal
         private readonly PlayScopeContext _context;
         private readonly SessionInfo _session;
         private readonly UploadQueue _queue;
+        private readonly IUploadSender _sender;
         private CancellationTokenSource _cts;
 
         // Thread-local jitter RNG — UnityEngine.Random is main-thread only.
@@ -40,11 +39,13 @@ namespace PlayScopeSdk.Internal
         private readonly SemaphoreSlim _wakeSignal = new SemaphoreSlim(0, 1);
 
         // ── Constructor ───────────────────────────────────────────────────────────
-        internal UploaderWorker(PlayScopeContext context, SessionInfo session, UploadQueue queue)
+        internal UploaderWorker(
+            PlayScopeContext context, SessionInfo session, UploadQueue queue, IUploadSender sender)
         {
             _context = context;
             _session = session;
             _queue = queue;
+            _sender = sender;
         }
 
         // ── Lifecycle ─────────────────────────────────────────────────────────────
@@ -106,7 +107,8 @@ namespace PlayScopeSdk.Internal
 
         // ── Queue processing ──────────────────────────────────────────────────────
 
-        private async UniTask ProcessQueueAsync(CancellationToken ct)
+        // One pass over the queue. Internal so that a test runs it without waiting for the loop.
+        internal async UniTask ProcessQueueAsync(CancellationToken ct)
         {
             // Gather all paths from the in-memory queue
             var paths = new List<string>();
@@ -163,7 +165,7 @@ namespace PlayScopeSdk.Internal
             if (!Directory.Exists(dir)) return;
 
             var ownPrefix = $"chunk_{_session.SessionShortId}_";
-            var now = DateTime.UtcNow;
+            var now = PlayScopeRuntime.Clock.UtcNow;
             try
             {
                 foreach (var stateFile in Directory.GetFiles(dir, "*.state.json"))
@@ -226,8 +228,8 @@ namespace PlayScopeSdk.Internal
 
             // Load or create state. New state files record CreatedAt at first attempt; this
             // anchors the 7-day retry TTL (issue #9).
-            var state = LoadState(stateFilePath) ?? new UploadState { ChunkId = chunkName, CreatedAt = DateTime.UtcNow };
-            if (!state.CreatedAt.HasValue) state.CreatedAt = DateTime.UtcNow;
+            var state = LoadState(stateFilePath) ?? new UploadState { ChunkId = chunkName, CreatedAt = PlayScopeRuntime.Clock.UtcNow };
+            if (!state.CreatedAt.HasValue) state.CreatedAt = PlayScopeRuntime.Clock.UtcNow;
             // Record where the chunk actually lives (root-relative) — recovered chunks
             // sit under completed_sessions/, not chunks/, and retry passes must find them there.
             state.ChunkDirRel = ToRootRelativeDir(chunkPath);
@@ -265,12 +267,12 @@ namespace PlayScopeSdk.Internal
                 // bump Attempts + schedule backoff so the 7-day TTL eventually
                 // dead-letters it, instead of silently re-trying forever every poll.
                 state.Attempts++;
-                state.LastAttemptAt = DateTime.UtcNow;
+                state.LastAttemptAt = PlayScopeRuntime.Clock.UtcNow;
                 double buildFailBackoffSeconds = BackoffBase[Math.Min(state.Attempts - 1, BackoffBase.Length - 1)];
                 double buildFailRand;
                 lock (_jitterRng) { buildFailRand = _jitterRng.NextDouble(); }
                 double buildFailJitter = buildFailBackoffSeconds * 0.2 * (buildFailRand * 2.0 - 1.0); // ±20%
-                state.NextRetryAt = DateTime.UtcNow.AddSeconds(buildFailBackoffSeconds + buildFailJitter);
+                state.NextRetryAt = PlayScopeRuntime.Clock.UtcNow.AddSeconds(buildFailBackoffSeconds + buildFailJitter);
                 SaveState(stateFilePath, state);
                 _passRetried++;
                 PlayScopeLog.Warning(
@@ -282,7 +284,7 @@ namespace PlayScopeSdk.Internal
             var endpoint = (_context.UploadEndpoint?.TrimEnd('/') ?? "https://api.playscope.dev") + "/v1/ingest";
 
             state.Attempts++;
-            state.LastAttemptAt = DateTime.UtcNow;
+            state.LastAttemptAt = PlayScopeRuntime.Clock.UtcNow;
             SaveState(stateFilePath, state);
 
             int httpStatus = 0;
@@ -291,7 +293,7 @@ namespace PlayScopeSdk.Internal
 
             try
             {
-                (httpStatus, responseBody) = await SendRequestAsync(endpoint, payload, ct);
+                (httpStatus, responseBody) = await _sender.SendAsync(endpoint, payload, _context.SdkKey, ct);
             }
             catch (OperationCanceledException)
             {
@@ -367,7 +369,7 @@ namespace PlayScopeSdk.Internal
             double rand;
             lock (_jitterRng) { rand = _jitterRng.NextDouble(); }
             double jitter = baseSeconds * 0.2 * (rand * 2.0 - 1.0); // ±20%
-            var nextRetry = DateTime.UtcNow.AddSeconds(baseSeconds + jitter);
+            var nextRetry = PlayScopeRuntime.Clock.UtcNow.AddSeconds(baseSeconds + jitter);
             state.NextRetryAt = nextRetry;
             SaveState(stateFilePath, state);
 
@@ -376,39 +378,6 @@ namespace PlayScopeSdk.Internal
                 PlayScopeLog.Warning($"HTTP {httpStatus} for {chunkName}, retry #{state.Attempts} at {nextRetry:o}");
             else
                 PlayScopeLog.Warning($"Network error for {chunkName}, retry #{state.Attempts} at {nextRetry:o}");
-        }
-
-        // ── HTTP ──────────────────────────────────────────────────────────────────
-
-        private async UniTask<(int Status, string Body)> SendRequestAsync(string url, byte[] gzipBody, CancellationToken ct)
-        {
-            using var request = new UnityWebRequest(url, "POST");
-            request.uploadHandler = new UploadHandlerRaw(gzipBody);
-            request.downloadHandler = new DownloadHandlerBuffer();
-            request.SetRequestHeader("Content-Type", "application/json");
-            request.SetRequestHeader("Content-Encoding", "gzip");
-            request.SetRequestHeader("Authorization", "Bearer " + _context.SdkKey);
-            request.timeout = 30;
-
-            var op = request.SendWebRequest();
-            while (!op.isDone)
-            {
-                ct.ThrowIfCancellationRequested();
-                await UniTask.Yield();
-            }
-
-#if UNITY_2020_1_OR_NEWER
-            if (request.result == UnityWebRequest.Result.ConnectionError ||
-                request.result == UnityWebRequest.Result.DataProcessingError)
-                throw new Exception(request.error);
-#else
-            if (request.isNetworkError)
-                throw new Exception(request.error);
-#endif
-
-            var body = "";
-            try { body = request.downloadHandler?.text ?? ""; } catch { /* best-effort */ }
-            return ((int)request.responseCode, body);
         }
 
         // ── Payload building ──────────────────────────────────────────────────────
@@ -474,7 +443,7 @@ namespace PlayScopeSdk.Internal
             sb.Append("\"sdk_version\":\"").Append(EscapeJsonString(envelopeSdkVersion)).Append("\",");
             sb.Append("\"schema_version\":").Append(envelopeSchemaVersion).Append(",");
             sb.Append("\"batch_id\":\"").Append(EscapeJsonString(batchId)).Append("\",");
-            sb.Append("\"sent_at\":\"").Append(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture)).Append("\",");
+            sb.Append("\"sent_at\":\"").Append(PlayScopeRuntime.Clock.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture)).Append("\",");
             sb.Append("\"events\":[").Append(string.Join(",", events)).Append("],");
             sb.Append("\"logs\":[").Append(string.Join(",", logs)).Append("],");
             sb.Append("\"metrics\":[").Append(string.Join(",", metrics)).Append("]");
@@ -895,7 +864,7 @@ namespace PlayScopeSdk.Internal
         {
             var dir = PlayScopeDirectory.DeadLetter;
             if (!Directory.Exists(dir)) return;
-            var cutoff = DateTime.UtcNow.AddDays(-DeadLetterTtlDays);
+            var cutoff = PlayScopeRuntime.Clock.UtcNow.AddDays(-DeadLetterTtlDays);
             try
             {
                 foreach (var file in Directory.GetFiles(dir))
