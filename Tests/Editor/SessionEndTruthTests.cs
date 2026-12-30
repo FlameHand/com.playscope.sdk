@@ -60,6 +60,17 @@ namespace PlayScopeSdk.Tests.Editor
         }
 
         [Test]
+        public void Ac3_FocusLost_WritesWhatWasCollected()
+        {
+            Initialize();
+            PlayScopeRuntime.Pipeline.EnqueueEvent("probe_event", metadataJson: "{}");
+            Focus(false);
+            CopyFiles(Root(), _copy);
+            var written = Directory.GetFiles(_copy, "*.jsonl", SearchOption.AllDirectories);
+            Assert.IsTrue(Array.Exists(written, file => File.ReadAllText(file).Contains("probe_event")));
+        }
+
+        [Test]
         public void Ac3_PausedOnAPhone_ThenKilled_IsABackgroundKill()
         {
             Initialize();

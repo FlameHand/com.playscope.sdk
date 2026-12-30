@@ -206,8 +206,8 @@ namespace PlayScopeSdk.Internal
 
         /// <summary>
         /// Handles the stale locked session:
-        /// - If session_end is present in chunks → treat as normal end edge-case.
-        /// - Otherwise → abnormal end; append synthetic session_abnormal_end line.
+        /// - If an end is in the chunks, or the lock is gone → the session has its end; none is added.
+        /// - Otherwise → append a synthetic session_end or session_abnormal_end line.
         /// Then moves all chunks to completed_sessions/{sessionId}/ and enqueues them.
         /// </summary>
         private static void ProcessStaleLockSession(string sessionId, string folderName, UploadQueue queue)
@@ -384,7 +384,7 @@ namespace PlayScopeSdk.Internal
             }
             else if (nativeCrash != null)
             {
-                // session_end already on disk but a crash file too (OS killed us
+                // The session has its end but there is a crash file too (OS killed us
                 // during teardown after a clean close). Still emit the exception line.
                 try
                 {
