@@ -86,11 +86,27 @@ namespace PlayScopeSdk.Core.Session
         // sessions too and carries no state).
         internal static void WriteLifecycleState(string state)
         {
+            var ts = PlayScopeRuntime.Clock.UtcNow;
+            WriteLifecycleJson($"{{\"state\":\"{state}\",\"ts\":\"{ts:O}\"}}");
+        }
+
+        /// <summary>
+        /// Says the session is ending on purpose, before its session_end is written. Recovery writes that
+        /// record from these values when the process did not get it to disk.
+        /// </summary>
+        internal static void WriteEndedState(string reason, string endStatus, DateTime endedAt)
+        {
+            WriteLifecycleJson(
+                $"{{\"state\":\"ended\",\"ts\":\"{endedAt:O}\"," +
+                $"\"reason\":\"{reason}\",\"end_status\":\"{endStatus}\"}}");
+        }
+
+        private static void WriteLifecycleJson(string json)
+        {
             var path = PlayScopeDirectory.SessionLifecycle;
             var tmp = path + ".tmp";
             try
             {
-                var json = $"{{\"state\":\"{state}\",\"ts\":\"{PlayScopeRuntime.Clock.UtcNow:O}\"}}";
                 File.WriteAllText(tmp, json);
                 // File.Replace is atomic (NTFS/APFS) — no window where the dest is
                 // missing. The old Delete+Move left exactly that window and a
@@ -119,33 +135,37 @@ namespace PlayScopeSdk.Core.Session
         }
 
         /// <summary>
-        /// Reads the last persisted lifecycle state. Returns (state, ts, intent):
-        /// state = foreground / background / user_close / null; intent = true ONLY
+        /// Reads the last persisted lifecycle state. Returns (state, ts, intent, reason, endStatus):
+        /// state = foreground / background / user_close / ended / null; reason and endStatus are set for
+        /// ended only, where ts is the time the session ended; intent = true ONLY
         /// when the native hook wrote it on a precise close signal (Android
         /// isFinishing, iOS WillTerminate) — the C# paths always omit it.
         /// Null state (missing or corrupt) is treated as unknown / pessimistic crash.
         /// </summary>
-        internal static (string state, DateTime? ts, bool intent) TryReadLifecycleState()
+        internal static (string state, DateTime? ts, bool intent, string reason, string endStatus)
+            TryReadLifecycleState()
         {
             var path = PlayScopeDirectory.SessionLifecycle;
-            if (!File.Exists(path)) return (null, null, false);
+            if (!File.Exists(path)) return (null, null, false, null, null);
             try
             {
                 var text = File.ReadAllText(path);
                 var dto = Internal.SimpleJson.Deserialize(text);
-                if (dto == null) return (null, null, false);
+                if (dto == null) return (null, null, false, null, null);
                 string state = dto.TryGetValue("state", out var s) && s is string sStr ? sStr : null;
                 DateTime? ts = null;
                 if (dto.TryGetValue("ts", out var t) && t is string tStr &&
                     DateTime.TryParse(tStr, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var d))
                     ts = d;
                 bool intent = dto.TryGetValue("intent", out var i) && i is bool ib && ib;
-                return (state, ts, intent);
+                var reason = dto.TryGetValue("reason", out var r) ? r as string : null;
+                var endStatus = dto.TryGetValue("end_status", out var e) ? e as string : null;
+                return (state, ts, intent, reason, endStatus);
             }
             catch (Exception ex)
             {
                 Debug.LogWarning($"[PlayScope] Failed to read session.lifecycle: {ex.Message}");
-                return (null, null, false);
+                return (null, null, false, null, null);
             }
         }
 

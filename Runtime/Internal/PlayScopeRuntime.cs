@@ -681,6 +681,8 @@ namespace PlayScopeSdk.Internal
                     // backgrounded; normal shutdown passes null = now.
                     var endTs = endTimestampOverride ?? Clock.UtcNow;
                     if (endTs.Kind != DateTimeKind.Utc) endTs = endTs.ToUniversalTime();
+                    // From here a kill is not a crash, however long the disk takes with the record below.
+                    SessionFiles.WriteEndedState(reason, endStatus, endTs);
                     var rec = new EventRecord
                     {
                         RecordType = RecordType.Event,
@@ -740,7 +742,10 @@ namespace PlayScopeSdk.Internal
                     PlayScopeLog.Warning("ForceDisable: DrainAndFinalize failed", ex);
                 }
             }
-            _writer?.Stop();
+            var stoppedWriter = _writer;
+            stoppedWriter?.Stop();
+            // Read after Stop, which waits for a write still in progress.
+            var isSessionEndOnDisk = emitSessionEnd && stoppedWriter != null && stoppedWriter.IsSessionEndOnDisk;
             _writer = null;
 
             // Wake the uploader so the just-finalized session_end chunk gets at
@@ -771,12 +776,21 @@ namespace PlayScopeSdk.Internal
             // references (and their scenes) in memory across sessions.
             SceneLoadProgressTracker.ClearAll();
 
-            try { SessionFiles.DeleteSessionLock(); } catch { /* best-effort */ }
-            // Deleted on clean teardown — its presence next launch signals an unclean death.
-            try { SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
+            // Both stay when session_end is not known to be on disk: recovery writes it on the next launch.
+            if (isSessionEndOnDisk)
+            {
+                try
+                {
+                    SessionFiles.DeleteSessionLock();
+                }
+                catch (Exception ex)
+                {
+                    PlayScopeLog.Warning("Shutdown: failed to delete session.lock", ex);
+                }
+                SessionFiles.DeleteLifecycleState();
+            }
             _initialized = false;
-            PlayScopeLog.Info("Shutdown complete.");
-            Debug.Log("[PlayScope/diag] Shutdown complete — session.lock + session.lifecycle deleted, _initialized=false.");
+            PlayScopeLog.Info($"Shutdown complete. sessionEndOnDisk={isSessionEndOnDisk}");
         }
 
         // isEditor must win: UNITY_ANDROID/IOS are defined whenever the build
@@ -854,7 +868,7 @@ namespace PlayScopeSdk.Internal
             _writer?.FlushImmediate();
             // Update() stops in a moment — suspend the watchdog so the
             // backgrounded stretch isn't mis-reported as a multi-minute ANR.
-            // Re-armed on foreground via RecordLifecycle.
+            // The driver re-arms it when the game resumes or gets the focus back.
             AnrWatchdog?.Suspend();
         }
 
@@ -913,6 +927,8 @@ namespace PlayScopeSdk.Internal
                 _currentLifecycleStateEnteredAtTicks = nowTicks;
                 _currentLifecycleStateEnteredAtStopwatchTicks = nowStopwatchTicks;
                 _pendingRotation = true;
+                // The player is back: a death before the rotation runs is a death in the foreground.
+                PersistLifecycleState(nextState);
                 return;
             }
 
@@ -934,16 +950,26 @@ namespace PlayScopeSdk.Internal
             {
                 _lastBackgroundStartTicks = nowTicks;
             }
-            // Mirror to disk so next launch's recovery can classify an unclean
-            // death: foreground → likely crash/ANR, background → likely swipe/
-            // low-mem kill. Best-effort — never throw from the lifecycle hot path.
-            try { SessionFiles.WriteLifecycleState(nextState); }
-            catch (Exception ex) { PlayScopeLog.Warning("RecordLifecycle: lifecycle persist failed", ex); }
+            PersistLifecycleState(nextState);
 
             // Suspend the watchdog while backgrounded (no Update → no heartbeat
             // → would mis-classify as a freeze); re-arm refreshed on foreground.
             if (nextState == "background") AnrWatchdog?.Suspend();
             else                            AnrWatchdog?.Resume();
+        }
+
+        // Mirrored to disk so the next launch's recovery can classify an unclean death: foreground → likely
+        // crash/ANR, background → likely swipe/low-mem kill. Never throws into the lifecycle callback.
+        private static void PersistLifecycleState(string state)
+        {
+            try
+            {
+                SessionFiles.WriteLifecycleState(state);
+            }
+            catch (Exception ex)
+            {
+                PlayScopeLog.Warning($"RecordLifecycle: lifecycle persist failed. state={state}", ex);
+            }
         }
 
         /// <summary>

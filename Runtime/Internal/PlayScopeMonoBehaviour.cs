@@ -12,11 +12,14 @@ namespace PlayScopeSdk.Internal
         // Warn-once for the per-frame backstop — a component faulting every tick
         // would otherwise spam a warning per frame for the rest of the session.
         private bool _updateFaultWarned;
+        // Decides which of Unity's pause and focus callbacks mean that the game went to the background.
+        private RuntimePlatform _platform;
 
         private void Awake()
         {
             try
             {
+                _platform = Application.platform;
                 Application.focusChanged += OnFocusChanged;
             }
             catch (Exception ex)
@@ -163,14 +166,43 @@ namespace PlayScopeSdk.Internal
         }
 #endif
 
+        // A desktop window that is minimised or not in front is not in the background: the player has not left
+        // the game, and a death there is not a kill by the system.
+        private static bool IsDesktop(RuntimePlatform platform)
+        {
+            switch (platform)
+            {
+                case RuntimePlatform.WindowsPlayer:
+                case RuntimePlatform.OSXPlayer:
+                case RuntimePlatform.LinuxPlayer:
+                case RuntimePlatform.WindowsServer:
+                case RuntimePlatform.OSXServer:
+                case RuntimePlatform.LinuxServer:
+                case RuntimePlatform.WindowsEditor:
+                case RuntimePlatform.OSXEditor:
+                case RuntimePlatform.LinuxEditor:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         private void OnApplicationPause(bool isPaused)
         {
             try
             {
                 PlayScopeRuntime.FlushOnPause();
-                PlayScopeRuntime.RecordLifecycle(isPaused
-                    ? LifecycleTransition.BackgroundStart
-                    : LifecycleTransition.Foreground);
+                if (!IsDesktop(_platform))
+                {
+                    PlayScopeRuntime.RecordLifecycle(isPaused
+                        ? LifecycleTransition.BackgroundStart
+                        : LifecycleTransition.Foreground);
+                }
+                if (!isPaused)
+                {
+                    // The flush above suspends the watchdog.
+                    PlayScopeRuntime.AnrWatchdog?.Resume();
+                }
             }
             catch (Exception ex)
             {
@@ -201,9 +233,18 @@ namespace PlayScopeSdk.Internal
                 {
                     PlayScopeRuntime.FlushOnPause();
                 }
-                PlayScopeRuntime.RecordLifecycle(hasFocus
-                    ? LifecycleTransition.Foreground
-                    : LifecycleTransition.BackgroundStart);
+                else
+                {
+                    PlayScopeRuntime.AnrWatchdog?.Resume();
+                }
+                // The keyboard or a system dialog takes the focus while the game stays in front. A browser tab
+                // is the exception: there a lost focus is how the player leaves.
+                if (_platform == RuntimePlatform.WebGLPlayer)
+                {
+                    PlayScopeRuntime.RecordLifecycle(hasFocus
+                        ? LifecycleTransition.Foreground
+                        : LifecycleTransition.BackgroundStart);
+                }
             }
             catch (Exception ex)
             {
