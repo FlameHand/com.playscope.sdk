@@ -15,8 +15,9 @@ namespace PlayScopeSdk.Internal
     /// with the total stuck duration. Time.realtimeSinceStartup can't be used —
     /// it's a main-thread-only read, and the point is to observe from outside.
     /// <see cref="Suspend"/> stops sampling while backgrounded (else every
-    /// backgrounded app reports ANR); <see cref="Resume"/> re-arms + refreshes
-    /// the heartbeat so the first 500 ms post-resume don't false-positive.
+    /// backgrounded app reports ANR) and ends a hang that is still open, so the
+    /// background is never part of its length; <see cref="Resume"/> re-arms +
+    /// refreshes the heartbeat so the first 500 ms post-resume don't false-positive.
     /// </summary>
     internal sealed class AnrWatchdog
     {
@@ -38,12 +39,14 @@ namespace PlayScopeSdk.Internal
 
         private Timer _timer;
 
-        private volatile bool _inAnr;
-        private volatile bool _suspended;
+        // Guards everything below: the timer's calls can overlap one another, and Suspend, Resume and Stop come
+        // from the main thread. The heartbeat stays outside it, it is written every frame.
+        private readonly object _gate = new object();
+        private bool _inAnr;
+        private bool _suspended;
+        private bool _stopped;
         private long _stallStartStopwatchTicks;
         private long _stallStartWallTicks;
-        // Guards against the timer firing a second time mid-stall.
-        private bool _entryEventEmitted;
 
         internal AnrWatchdog(EventPipeline pipeline, int thresholdMs)
         {
@@ -67,6 +70,11 @@ namespace PlayScopeSdk.Internal
         /// <summary>Stops the timer permanently and disposes the underlying resource.</summary>
         internal void Stop()
         {
+            // Dispose does not wait for a tick that already runs.
+            lock (_gate)
+            {
+                _stopped = true;
+            }
             try { _timer?.Dispose(); } catch { /* best-effort */ }
             _timer = null;
         }
@@ -78,8 +86,41 @@ namespace PlayScopeSdk.Internal
             Interlocked.Exchange(ref _heartbeatWallTicks, PlayScopeRuntime.Clock.UtcNow.Ticks);
         }
 
-        /// <summary>Pause checking on background — else the frozen Update() reads as a multi-minute ANR.</summary>
-        internal void Suspend() => _suspended = true;
+        /// <summary>
+        /// Pause checking on background — else the frozen Update() reads as a multi-minute ANR. An open hang ends
+        /// here: at the last heartbeat when one landed after the hang began, else now.
+        /// </summary>
+        internal void Suspend()
+        {
+            lock (_gate)
+            {
+                if (_suspended)
+                {
+                    return;
+                }
+                _suspended = true;
+                if (!_inAnr)
+                {
+                    return;
+                }
+                try
+                {
+                    var endSwTicks = Interlocked.Read(ref _heartbeatStopwatchTicks);
+                    var endWallTicks = Interlocked.Read(ref _heartbeatWallTicks);
+                    if (endSwTicks <= _stallStartStopwatchTicks)
+                    {
+                        endSwTicks = PlayScopeRuntime.Clock.Timestamp;
+                        endWallTicks = PlayScopeRuntime.Clock.UtcNow.Ticks;
+                    }
+                    CloseHang(endSwTicks, endWallTicks);
+                }
+                catch (Exception ex)
+                {
+                    // The caller goes on to flush what was collected.
+                    PlayScopeLog.Warning("AnrWatchdog.Suspend: could not close the open hang", ex);
+                }
+            }
+        }
 
         /// <summary>
         /// Resume checking, refreshing the heartbeat first so the gap before the
@@ -87,52 +128,61 @@ namespace PlayScopeSdk.Internal
         /// </summary>
         internal void Resume()
         {
-            Interlocked.Exchange(ref _heartbeatStopwatchTicks, PlayScopeRuntime.Clock.Timestamp);
-            Interlocked.Exchange(ref _heartbeatWallTicks, PlayScopeRuntime.Clock.UtcNow.Ticks);
-            _suspended = false;
+            lock (_gate)
+            {
+                RecordHeartbeat();
+                _suspended = false;
+            }
         }
 
         // Timer callback on a threadpool worker. Must not touch any
         // UnityEngine API — we're not on the main thread.
         private void TimerTick(object state)
         {
-            if (_suspended) return;
-            try
+            lock (_gate)
             {
-                var lastBeatSwTicks = Interlocked.Read(ref _heartbeatStopwatchTicks);
-                var lastBeatWallTicks = Interlocked.Read(ref _heartbeatWallTicks);
-                var nowSwTicks = PlayScopeRuntime.Clock.Timestamp;
-                var elapsedMs = (nowSwTicks - lastBeatSwTicks) * 1000L / Stopwatch.Frequency;
-                if (elapsedMs < 0) elapsedMs = 0;
-
-                if (!_inAnr && elapsedMs >= _thresholdMs)
+                if (_suspended || _stopped)
                 {
-                    _inAnr = true;
-                    _stallStartStopwatchTicks = lastBeatSwTicks;
-                    _stallStartWallTicks = lastBeatWallTicks;
-                    if (!_entryEventEmitted)
+                    return;
+                }
+                try
+                {
+                    var lastBeatSwTicks = Interlocked.Read(ref _heartbeatStopwatchTicks);
+                    var lastBeatWallTicks = Interlocked.Read(ref _heartbeatWallTicks);
+                    var nowSwTicks = PlayScopeRuntime.Clock.Timestamp;
+                    var elapsedMs = (nowSwTicks - lastBeatSwTicks) * 1000L / Stopwatch.Frequency;
+                    if (elapsedMs < 0) elapsedMs = 0;
+
+                    if (!_inAnr && elapsedMs >= _thresholdMs)
                     {
-                        _entryEventEmitted = true;
+                        _inAnr = true;
+                        _stallStartStopwatchTicks = lastBeatSwTicks;
+                        _stallStartWallTicks = lastBeatWallTicks;
                         EmitAnrEntry(elapsedMs, lastBeatWallTicks);
                     }
+                    else if (_inAnr && elapsedMs < _thresholdMs)
+                    {
+                        // Main thread recovered (a fresh heartbeat landed).
+                        CloseHang(lastBeatSwTicks, lastBeatWallTicks);
+                    }
                 }
-                else if (_inAnr && elapsedMs < _thresholdMs)
+                catch
                 {
-                    // Main thread recovered (a fresh heartbeat landed). Emit recovery, reset latches.
-                    var totalStuckMs = (lastBeatSwTicks - _stallStartStopwatchTicks) * 1000L / Stopwatch.Frequency;
-                    if (totalStuckMs < 0) totalStuckMs = 0;
-                    EmitAnrRecovered(totalStuckMs, _stallStartWallTicks, lastBeatWallTicks);
-                    _inAnr = false;
-                    _entryEventEmitted = false;
-                    _stallStartStopwatchTicks = 0;
-                    _stallStartWallTicks = 0;
+                    // Never let a watchdog tick throw — the timer would die
+                    // silently and we'd lose detection for the session.
                 }
             }
-            catch
-            {
-                // Never let a watchdog tick throw — the timer would die
-                // silently and we'd lose detection for the session.
-            }
+        }
+
+        // Called under _gate. The hang is cleared before the record is written: a failed write is not repeated.
+        private void CloseHang(long endSwTicks, long endWallTicks)
+        {
+            var totalStuckMs = (endSwTicks - _stallStartStopwatchTicks) * 1000L / Stopwatch.Frequency;
+            var startWallTicks = _stallStartWallTicks;
+            _inAnr = false;
+            _stallStartStopwatchTicks = 0;
+            _stallStartWallTicks = 0;
+            EmitAnrRecovered(totalStuckMs, startWallTicks, endWallTicks);
         }
 
         private void EmitAnrEntry(long stuckForMs, long startTicks)

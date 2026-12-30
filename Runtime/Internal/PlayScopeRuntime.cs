@@ -866,10 +866,6 @@ namespace PlayScopeSdk.Internal
             SessionDataCoalescer.FlushNow();
             LogDedupBuffer?.FlushNow();
             _writer?.FlushImmediate();
-            // Update() stops in a moment — suspend the watchdog so the
-            // backgrounded stretch isn't mis-reported as a multi-minute ANR.
-            // The driver re-arms it when the game resumes or gets the focus back.
-            AnrWatchdog?.Suspend();
         }
 
         /// <summary>
@@ -951,11 +947,6 @@ namespace PlayScopeSdk.Internal
                 _lastBackgroundStartTicks = nowTicks;
             }
             PersistLifecycleState(nextState);
-
-            // Suspend the watchdog while backgrounded (no Update → no heartbeat
-            // → would mis-classify as a freeze); re-arm refreshed on foreground.
-            if (nextState == "background") AnrWatchdog?.Suspend();
-            else                            AnrWatchdog?.Resume();
         }
 
         // Mirrored to disk so the next launch's recovery can classify an unclean death: foreground → likely

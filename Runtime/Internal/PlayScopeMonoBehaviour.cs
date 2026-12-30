@@ -14,6 +14,9 @@ namespace PlayScopeSdk.Internal
         private bool _updateFaultWarned;
         // Decides which of Unity's pause and focus callbacks mean that the game went to the background.
         private RuntimePlatform _platform;
+        // What Unity last said about the game, for the hang watchdog. The calls come in no order to rely on.
+        private bool _paused;
+        private bool _unfocused;
 
         private void Awake()
         {
@@ -191,17 +194,15 @@ namespace PlayScopeSdk.Internal
         {
             try
             {
+                _paused = isPaused;
+                // Before the flush: it writes the end of an open hang, and its own time is not part of one.
+                SwitchWatchdog();
                 PlayScopeRuntime.FlushOnPause();
                 if (!IsDesktop(_platform))
                 {
                     PlayScopeRuntime.RecordLifecycle(isPaused
                         ? LifecycleTransition.BackgroundStart
                         : LifecycleTransition.Foreground);
-                }
-                if (!isPaused)
-                {
-                    // The flush above suspends the watchdog.
-                    PlayScopeRuntime.AnrWatchdog?.Resume();
                 }
             }
             catch (Exception ex)
@@ -229,13 +230,11 @@ namespace PlayScopeSdk.Internal
         {
             try
             {
+                _unfocused = !hasFocus;
+                SwitchWatchdog();
                 if (!hasFocus)
                 {
                     PlayScopeRuntime.FlushOnPause();
-                }
-                else
-                {
-                    PlayScopeRuntime.AnrWatchdog?.Resume();
                 }
                 // The keyboard or a system dialog takes the focus while the game stays in front. A browser tab
                 // is the exception: there a lost focus is how the player leaves.
@@ -249,6 +248,27 @@ namespace PlayScopeSdk.Internal
             catch (Exception ex)
             {
                 PlayScopeLog.Warning("PlayScopeMonoBehaviour.OnFocusChanged failed", ex);
+            }
+        }
+
+        // The only place that switches the watchdog off and on: it is off while the game has no frames. A lost focus
+        // alone stops them only in a browser tab and in a desktop game that does not run in the background.
+        private void SwitchWatchdog()
+        {
+            var watchdog = PlayScopeRuntime.AnrWatchdog;
+            if (watchdog == null)
+            {
+                return;
+            }
+            var stopsWithoutFocus = _platform == RuntimePlatform.WebGLPlayer ||
+                                    (IsDesktop(_platform) && !Application.runInBackground);
+            if (_paused || (_unfocused && stopsWithoutFocus))
+            {
+                watchdog.Suspend();
+            }
+            else
+            {
+                watchdog.Resume();
             }
         }
 
