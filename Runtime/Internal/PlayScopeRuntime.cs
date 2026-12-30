@@ -14,7 +14,7 @@ namespace PlayScopeSdk.Internal
 
         internal static IUploadSender Sender { get; set; } = new UnityWebRequestSender();
 
-        internal const string SdkVersion = "0.6.45";
+        internal const string SdkVersion = "0.6.46";
 
         // PlayerPrefs key for the last-seen Application.version, so Initialize can
         // emit app_update_detected the first time a different build starts up.
