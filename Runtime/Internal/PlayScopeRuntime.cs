@@ -862,7 +862,7 @@ namespace PlayScopeSdk.Internal
             _writer?.FlushImmediate();
             // Update() stops in a moment — suspend the watchdog so the
             // backgrounded stretch isn't mis-reported as a multi-minute ANR.
-            // Re-armed on foreground via RecordLifecycle.
+            // The driver re-arms it when the game resumes or gets the focus back.
             AnrWatchdog?.Suspend();
         }
 
@@ -921,6 +921,8 @@ namespace PlayScopeSdk.Internal
                 _currentLifecycleStateEnteredAtTicks = nowTicks;
                 _currentLifecycleStateEnteredAtStopwatchTicks = nowStopwatchTicks;
                 _pendingRotation = true;
+                // The player is back: a death before the rotation runs is a death in the foreground.
+                PersistLifecycleState(nextState);
                 return;
             }
 
@@ -942,16 +944,26 @@ namespace PlayScopeSdk.Internal
             {
                 _lastBackgroundStartTicks = nowTicks;
             }
-            // Mirror to disk so next launch's recovery can classify an unclean
-            // death: foreground → likely crash/ANR, background → likely swipe/
-            // low-mem kill. Best-effort — never throw from the lifecycle hot path.
-            try { SessionFiles.WriteLifecycleState(nextState); }
-            catch (Exception ex) { PlayScopeLog.Warning("RecordLifecycle: lifecycle persist failed", ex); }
+            PersistLifecycleState(nextState);
 
             // Suspend the watchdog while backgrounded (no Update → no heartbeat
             // → would mis-classify as a freeze); re-arm refreshed on foreground.
             if (nextState == "background") AnrWatchdog?.Suspend();
             else                            AnrWatchdog?.Resume();
+        }
+
+        // Mirrored to disk so the next launch's recovery can classify an unclean death: foreground → likely
+        // crash/ANR, background → likely swipe/low-mem kill. Never throws into the lifecycle callback.
+        private static void PersistLifecycleState(string state)
+        {
+            try
+            {
+                SessionFiles.WriteLifecycleState(state);
+            }
+            catch (Exception ex)
+            {
+                PlayScopeLog.Warning($"RecordLifecycle: lifecycle persist failed. state={state}", ex);
+            }
         }
 
         /// <summary>

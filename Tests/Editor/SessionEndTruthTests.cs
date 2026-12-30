@@ -60,6 +60,22 @@ namespace PlayScopeSdk.Tests.Editor
         }
 
         [Test]
+        public void Ac3_PausedOnAPhone_ThenKilled_IsABackgroundKill()
+        {
+            Initialize();
+            Pause(RuntimePlatform.Android);
+            CollectionAssert.AreEqual(new[] { "session_end/background_kill" }, NextLaunchAfterKill());
+        }
+
+        [Test]
+        public void Ac3_PausedOnADesktop_ThenCrash_IsAForegroundCrash()
+        {
+            Initialize();
+            Pause(RuntimePlatform.WindowsPlayer);
+            CollectionAssert.AreEqual(new[] { "session_abnormal_end/foreground_crash" }, NextLaunchAfterKill());
+        }
+
+        [Test]
         public void Ac4_CrashBeforeTheRotation_IsAForegroundCrash()
         {
             InitializeAndPlay();
@@ -131,7 +147,7 @@ namespace PlayScopeSdk.Tests.Editor
         public void Ac6_EndCutOffInTheCurrentChunk_IsNotAnEnd()
         {
             WriteStaleSession(Line("session_start", "{}") +
-                              "{\"record_type\":\"event\",\"event_type\":\"session_end\",\"metadata\":{\"reas");
+                              "{\"record_type\":\"event\",\"event_type\":\"session_end\",\"metadata\":{}");
             CollectionAssert.Contains(RecoverAndReadEnds(), "session_abnormal_end/unknown");
         }
 
@@ -163,12 +179,20 @@ namespace PlayScopeSdk.Tests.Editor
             Call("OnFocusChanged", hasFocus);
         }
 
-        private static void Call(string callback, bool argument)
+        private static void Pause(RuntimePlatform platform)
+        {
+            Call("OnApplicationPause", true, platform);
+        }
+
+        private static void Call(string callback, bool argument, RuntimePlatform platform = RuntimePlatform.Android)
         {
             var go = new GameObject("probe");
             try
             {
                 var driver = go.AddComponent<PlayScopeMonoBehaviour>();
+                typeof(PlayScopeMonoBehaviour)
+                    .GetField("_platform", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .SetValue(driver, platform);
                 typeof(PlayScopeMonoBehaviour)
                     .GetMethod(callback, BindingFlags.NonPublic | BindingFlags.Instance)
                     .Invoke(driver, new object[] { argument });
