@@ -779,12 +779,18 @@ namespace PlayScopeSdk.Internal
             // Both stay when session_end is not known to be on disk: recovery writes it on the next launch.
             if (isSessionEndOnDisk)
             {
-                try { SessionFiles.DeleteSessionLock(); } catch { /* best-effort */ }
-                try { SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
+                try
+                {
+                    SessionFiles.DeleteSessionLock();
+                }
+                catch (Exception ex)
+                {
+                    PlayScopeLog.Warning("Shutdown: failed to delete session.lock", ex);
+                }
+                SessionFiles.DeleteLifecycleState();
             }
             _initialized = false;
-            PlayScopeLog.Info("Shutdown complete.");
-            Debug.Log($"[PlayScope/diag] Shutdown complete — sessionEndOnDisk={isSessionEndOnDisk}, _initialized=false.");
+            PlayScopeLog.Info($"Shutdown complete. sessionEndOnDisk={isSessionEndOnDisk}");
         }
 
         // isEditor must win: UNITY_ANDROID/IOS are defined whenever the build

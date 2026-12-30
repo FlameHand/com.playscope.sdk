@@ -425,7 +425,7 @@ namespace PlayScopeSdk.Internal
 
             // Tidy up the stale lifecycle file regardless of outcome —
             // the new session about to start will write its own.
-            try { Core.Session.SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
+            Core.Session.SessionFiles.DeleteLifecycleState();
 
             // Step 3c/3d (cont.): move ALL .jsonl files (including chunk_current) to destDir
             MoveAllChunksToDir(chunksDir, currentChunk, destDir, sessionId);
