@@ -681,6 +681,8 @@ namespace PlayScopeSdk.Internal
                     // backgrounded; normal shutdown passes null = now.
                     var endTs = endTimestampOverride ?? Clock.UtcNow;
                     if (endTs.Kind != DateTimeKind.Utc) endTs = endTs.ToUniversalTime();
+                    // From here a kill is not a crash, however long the disk takes with the record below.
+                    SessionFiles.WriteEndedState(reason, endStatus, endTs);
                     var rec = new EventRecord
                     {
                         RecordType = RecordType.Event,
@@ -740,7 +742,10 @@ namespace PlayScopeSdk.Internal
                     PlayScopeLog.Warning("ForceDisable: DrainAndFinalize failed", ex);
                 }
             }
-            _writer?.Stop();
+            var stoppedWriter = _writer;
+            stoppedWriter?.Stop();
+            // Read after Stop, which waits for a write still in progress.
+            var isSessionEndOnDisk = emitSessionEnd && stoppedWriter != null && stoppedWriter.IsSessionEndOnDisk;
             _writer = null;
 
             // Wake the uploader so the just-finalized session_end chunk gets at
@@ -771,12 +776,15 @@ namespace PlayScopeSdk.Internal
             // references (and their scenes) in memory across sessions.
             SceneLoadProgressTracker.ClearAll();
 
-            try { SessionFiles.DeleteSessionLock(); } catch { /* best-effort */ }
-            // Deleted on clean teardown — its presence next launch signals an unclean death.
-            try { SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
+            // Both stay when session_end is not known to be on disk: recovery writes it on the next launch.
+            if (isSessionEndOnDisk)
+            {
+                try { SessionFiles.DeleteSessionLock(); } catch { /* best-effort */ }
+                try { SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
+            }
             _initialized = false;
             PlayScopeLog.Info("Shutdown complete.");
-            Debug.Log("[PlayScope/diag] Shutdown complete — session.lock + session.lifecycle deleted, _initialized=false.");
+            Debug.Log($"[PlayScope/diag] Shutdown complete — sessionEndOnDisk={isSessionEndOnDisk}, _initialized=false.");
         }
 
         // isEditor must win: UNITY_ANDROID/IOS are defined whenever the build

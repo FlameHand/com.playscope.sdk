@@ -42,6 +42,14 @@ namespace PlayScopeSdk.Internal
         /// </summary>
         internal Action OnChunkFinalized;
 
+        /// <summary>
+        /// True once <see cref="WriteCriticalAndFinalizeSync"/> has put session_end on disk. The teardown keeps
+        /// the files that tell how the session ended until this is true.
+        /// </summary>
+        internal bool IsSessionEndOnDisk => _isSessionEndOnDisk;
+
+        private volatile bool _isSessionEndOnDisk;
+
         internal WriterWorker(EventQueue queue, UploadQueue uploadQueue, SessionInfo session)
         {
             _queue = queue;
@@ -171,6 +179,10 @@ namespace PlayScopeSdk.Internal
                     // a non-empty buffer here means the critical record (session_end /
                     // exception) never reached disk and the caller must know.
                     flushed = _buffer.Count == 0;
+                    if (flushed && record.EventType == "session_end")
+                    {
+                        _isSessionEndOnDisk = true;
+                    }
                     FinalizeChunkInternal();
                 }
                 StorageQuotaManager.EnforceQuota();

@@ -66,12 +66,7 @@ namespace PlayScopeSdk.Internal
                     ? sessionId
                     : $"recovered_{PlayScopeRuntime.Clock.UtcNow:yyyyMMddHHmmss}";
 
-                // Always synthesize an abnormal-end when no real session_end is on
-                // disk (inner check gates on that). Covers the "unlocked but
-                // session_end never written" case that otherwise leaves a session
-                // with EndedAt=NULL forever, distorting Crash-Free Sessions.
-                ProcessStaleLockSession(sessionId, recoveredFolder, uploadQueue,
-                    appendSyntheticAbnormalEnd: true);
+                ProcessStaleLockSession(sessionId, recoveredFolder, uploadQueue);
 
                 EnqueueCompletedSessions(uploadQueue, excludeSessionId: recoveredFolder);
 
@@ -215,8 +210,7 @@ namespace PlayScopeSdk.Internal
         /// - Otherwise → abnormal end; append synthetic session_abnormal_end line.
         /// Then moves all chunks to completed_sessions/{sessionId}/ and enqueues them.
         /// </summary>
-        private static void ProcessStaleLockSession(string sessionId, string folderName, UploadQueue queue,
-            bool appendSyntheticAbnormalEnd = true)
+        private static void ProcessStaleLockSession(string sessionId, string folderName, UploadQueue queue)
         {
             var chunksDir = PlayScopeDirectory.Chunks;
             var currentChunk = PlayScopeDirectory.CurrentChunkPath;
@@ -235,8 +229,12 @@ namespace PlayScopeSdk.Internal
                 return;
             }
 
-            // Step 3b: scan completed (non-current) chunks for session_end
+            // Step 3b: scan the chunks for an end already written
             bool sessionEndFound = ScanChunksForSessionEnd(chunksDir);
+            // Without a lock the teardown completed, so the session has its end even when the chunk that
+            // held it is already uploaded and gone. The lifecycle file does not count then: the Android
+            // hook can write it again after the teardown deleted it.
+            bool isEndMissing = !sessionEndFound && File.Exists(PlayScopeDirectory.SessionLock);
 
             // Consume the native crash for THIS session up-front (deletes the file)
             // so the orphan-drain path can't re-emit it. Promotes reason below.
@@ -253,7 +251,7 @@ namespace PlayScopeSdk.Internal
                 nativeCrash = null;
             }
 
-            if (!sessionEndFound && appendSyntheticAbnormalEnd)
+            if (isEndMissing)
             {
                 // Synthetic abnormal-end. The reason (from the lifecycle file)
                 // drives the backend's corrected CFS%:
@@ -268,17 +266,28 @@ namespace PlayScopeSdk.Internal
                     var endTs = maxOnDisk.HasValue
                         ? maxOnDisk.Value.AddMilliseconds(10)
                         : PlayScopeRuntime.Clock.UtcNow;
+                    var (lifecycleState, stateTs, intent, endedReason, endedStatus) =
+                        Core.Session.SessionFiles.TryReadLifecycleState();
+                    // The process was ending the session on purpose: its own reason and time are the truth.
+                    var isEnded = lifecycleState == "ended" && endedReason != null && endedStatus != null;
+                    if (isEnded && stateTs.HasValue)
+                    {
+                        endTs = stateTs.Value;
+                    }
                     if (endTs.Kind != DateTimeKind.Utc) endTs = endTs.ToUniversalTime();
                     var timestamp = endTs.ToString("o");
                     var safeSessionId = sessionId ?? "";
 
-                    var (lifecycleState, _, intent) = Core.Session.SessionFiles.TryReadLifecycleState();
                     // Priority: native crash (OS delivered a fatal signal) >
                     // intent user_close (native hook saw an explicit close) > heuristic.
                     string reason;
                     if (nativeCrash != null)
                     {
                         reason = "native_crash";
+                    }
+                    else if (isEnded)
+                    {
+                        reason = endedReason;
                     }
                     else if (intent && lifecycleState == "user_close")
                     {
@@ -299,9 +308,10 @@ namespace PlayScopeSdk.Internal
                     // tanks CFS%. Only foreground death + the unknown fallback are
                     // abnormal. event_type drives backend EndStatus; end_status is
                     // also stamped into metadata for raw-line consumers.
-                    var isNormalEnd = reason is "user_close" or "background_kill";
+                    var isEndedByTeardown = isEnded && nativeCrash == null;
+                    var isNormalEnd = isEndedByTeardown || reason is "user_close" or "background_kill";
                     var eventType = isNormalEnd ? "session_end" : "session_abnormal_end";
-                    var endStatus = isNormalEnd ? "normal" : "abnormal";
+                    var endStatus = isEndedByTeardown ? endedStatus : isNormalEnd ? "normal" : "abnormal";
                     var crashFilePresent = nativeCrash != null;
 
                     // sequence_num MUST sort strictly after every real event
@@ -371,10 +381,6 @@ namespace PlayScopeSdk.Internal
                 {
                     Debug.LogWarning($"[PlayScope] SessionRecovery: failed to append synthetic event: {ex.Message}");
                 }
-
-                // Tidy up the stale lifecycle file regardless of outcome —
-                // the new session about to start will write its own.
-                try { Core.Session.SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
             }
             else if (nativeCrash != null)
             {
@@ -416,6 +422,10 @@ namespace PlayScopeSdk.Internal
                         $"[PlayScope] SessionRecovery: failed to append native crash log (post-shutdown path): {ex.Message}");
                 }
             }
+
+            // Tidy up the stale lifecycle file regardless of outcome —
+            // the new session about to start will write its own.
+            try { Core.Session.SessionFiles.DeleteLifecycleState(); } catch { /* best-effort */ }
 
             // Step 3c/3d (cont.): move ALL .jsonl files (including chunk_current) to destDir
             MoveAllChunksToDir(chunksDir, currentChunk, destDir, sessionId);
@@ -636,13 +646,15 @@ namespace PlayScopeSdk.Internal
         }
 
         /// <summary>
-        /// Scans all finalized .jsonl files in chunksDir (excludes chunk_current.jsonl)
-        /// for any line that contains "session_end" in the event_type field.
-        /// Skips truncated last lines (lines with no trailing newline).
+        /// True if any chunk, chunk_current included, already ends the session. A process killed after it wrote
+        /// the end and before it renamed the file leaves the end in chunk_current.jsonl.
         /// </summary>
         private static bool ScanChunksForSessionEnd(string chunksDir)
         {
-            if (!Directory.Exists(chunksDir)) return false;
+            if (!Directory.Exists(chunksDir))
+            {
+                return false;
+            }
 
             string[] files;
             try
@@ -651,28 +663,24 @@ namespace PlayScopeSdk.Internal
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[PlayScope] SessionRecovery: error listing chunks dir: {ex.Message}");
+                PlayScopeLog.Warning($"SessionRecovery: error listing chunks dir. path={chunksDir}", ex);
                 return false;
             }
 
-            var currentChunk = PlayScopeDirectory.CurrentChunkPath;
-
-            foreach (var file in files)
+            for (var i = 0; i < files.Length; i++)
             {
-                // Skip chunk_current — we only scan completed (renamed) chunks
-                if (string.Equals(file, currentChunk, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                if (ScanFileForSessionEnd(file))
+                if (ScanFileForSessionEnd(files[i]))
+                {
                     return true;
+                }
             }
 
             return false;
         }
 
         /// <summary>
-        /// Returns true if any complete (newline-terminated) line in the file contains
-        /// the string "session_end" as an event_type value.
+        /// True if a complete (newline-terminated) line of the file is a session_end or a session_abnormal_end.
+        /// The last line of a killed process may be cut: it is not uploaded as an end, so it does not count.
         /// </summary>
         private static bool ScanFileForSessionEnd(string filePath)
         {
@@ -682,28 +690,47 @@ namespace PlayScopeSdk.Internal
             try
             {
                 using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false));
-                string line;
-                while ((line = reader.ReadLine()) != null)
+                var endsWithNewline = false;
+                if (stream.Length > 0)
                 {
-                    if (string.IsNullOrEmpty(line)) continue;
-                    // Substring prefilter; the JSON parse below disambiguates from "session_abnormal_end".
-                    if (!line.Contains("session_end")) continue;
+                    stream.Seek(-1, SeekOrigin.End);
+                    endsWithNewline = stream.ReadByte() == '\n';
+                    stream.Seek(0, SeekOrigin.Begin);
+                }
 
-                    var dto = SimpleJson.Deserialize(line);
-                    if (dto != null &&
-                        dto.TryGetValue("event_type", out var et) &&
-                        et is string etStr &&
-                        etStr == "session_end")
+                using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false));
+                var line = reader.ReadLine();
+                while (line != null)
+                {
+                    var next = reader.ReadLine();
+                    if ((next != null || endsWithNewline) && IsSessionEndLine(line))
+                    {
                         return true;
+                    }
+                    line = next;
                 }
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[PlayScope] SessionRecovery: error reading '{filePath}': {ex.Message}");
+                PlayScopeLog.Warning($"SessionRecovery: error reading a chunk. path={filePath}", ex);
             }
 
             return false;
+        }
+
+        private static bool IsSessionEndLine(string line)
+        {
+            // Substring prefilter; the JSON parse below reads the event_type itself.
+            if (!line.Contains("session_end") && !line.Contains("session_abnormal_end"))
+            {
+                return false;
+            }
+
+            var dto = SimpleJson.Deserialize(line);
+            return dto != null &&
+                   dto.TryGetValue("event_type", out var type) &&
+                   type is string name &&
+                   (name == "session_end" || name == "session_abnormal_end");
         }
 
         /// <summary>
